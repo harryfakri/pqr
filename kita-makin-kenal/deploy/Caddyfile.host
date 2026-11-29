@@ -1,0 +1,12 @@
+# Untuk jalur systemd: Caddy terpasang di server, aplikasi di 127.0.0.1:3000.
+# Salin ke /etc/caddy/Caddyfile, ganti kita.contoh.com dengan domainmu, lalu:  sudo systemctl reload caddy
+kita.contoh.com {
+	encode zstd gzip
+
+	header {
+		Strict-Transport-Security "max-age=31536000"
+		-Server
+	}
+
+	reverse_proxy 127.0.0.1:3000
+}

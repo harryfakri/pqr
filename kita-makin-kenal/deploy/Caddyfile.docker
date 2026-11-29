@@ -1,0 +1,13 @@
+# Dipakai oleh docker-compose.yml. {$DOMAIN} diisi dari berkas .env.
+# Caddy mengurus sertifikat HTTPS (Let's Encrypt) dan memperbaruinya otomatis.
+{$DOMAIN} {
+	encode zstd gzip
+
+	header {
+		Strict-Transport-Security "max-age=31536000"
+		-Server
+	}
+
+	# Caddy menimpa X-Forwarded-For dengan IP klien asli, jadi aman dipakai TRUST_PROXY=1 di aplikasi.
+	reverse_proxy app:3000
+}

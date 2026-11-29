@@ -24,6 +24,8 @@ const config = {
 const limiter = new Auth.Limiter();
 
 const PORT = Number(process.env.PORT) || 3000;
+// Alamat yang didengarkan. Di belakang reverse proxy di mesin yang sama pakai HOST=127.0.0.1; di Docker pakai 0.0.0.0.
+const HOST = process.env.HOST || '0.0.0.0';
 const DATA_FILE = process.env.DATA_FILE || path.join(__dirname, 'data', 'couples.json');
 const PUBLIC_DIR = path.join(__dirname, 'public');
 const CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'; // tanpa 0/O/1/I agar mudah dibaca
@@ -289,6 +291,8 @@ function tryAdvance(couple) {
 
 // ---------- endpoint ----------
 const routes = {
+  // Untuk monitoring / HEALTHCHECK Docker. Sengaja tidak membuka data apa pun.
+  'GET /api/health'() { return { ok: true }; },
   'POST /api/register': async (req, body) => {
     const ip = clientIp(req);
     if (!limiter.check(`reg:${ip}`, config.registerMax, config.registerWindowMs)) fail(429, 'Terlalu banyak pendaftaran dari jaringan ini. Coba lagi nanti.');
@@ -458,6 +462,16 @@ const routes = {
 };
 
 // ---------- HTTP ----------
+// Header keamanan untuk semua respons. CSP ketat: hanya skrip dari berkas sendiri (tidak ada skrip/handler inline).
+// HSTS sengaja tidak di sini; pasang di reverse proxy yang memegang HTTPS (lihat deploy/).
+const SECURITY_HEADERS = {
+  'X-Content-Type-Options': 'nosniff',
+  'X-Frame-Options': 'DENY',
+  'Referrer-Policy': 'no-referrer',
+  'Permissions-Policy': 'camera=(), microphone=(), geolocation=()',
+  'Cross-Origin-Opener-Policy': 'same-origin',
+  'Content-Security-Policy': "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; font-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'",
+};
 const MIME = { '.html': 'text/html; charset=utf-8', '.css': 'text/css; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.svg': 'image/svg+xml', '.json': 'application/json' };
 
 function readBody(req) {
@@ -473,19 +487,21 @@ function readBody(req) {
 }
 
 function sendJson(res, status, obj) {
-  res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
+  res.writeHead(status, { ...SECURITY_HEADERS, 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
   res.end(JSON.stringify(obj));
 }
 
 function serveStatic(req, res) {
-  const urlPath = decodeURIComponent(new URL(req.url, 'http://x').pathname);
+  let urlPath;
+  try { urlPath = decodeURIComponent(new URL(req.url, 'http://x').pathname); }
+  catch { res.writeHead(400, { ...SECURITY_HEADERS, 'Content-Type': 'text/plain; charset=utf-8' }); return res.end('Alamat tidak valid'); }
   const rel = urlPath === '/' ? 'index.html' : urlPath.replace(/^\/+/, '');
   const file = path.join(PUBLIC_DIR, rel);
   if (!file.startsWith(PUBLIC_DIR + path.sep) || !fs.existsSync(file) || !fs.statSync(file).isFile()) {
-    res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' });
+    res.writeHead(404, { ...SECURITY_HEADERS, 'Content-Type': 'text/plain; charset=utf-8' });
     return res.end('Tidak ditemukan');
   }
-  res.writeHead(200, { 'Content-Type': MIME[path.extname(file)] || 'application/octet-stream', 'Cache-Control': 'no-cache', 'X-Content-Type-Options': 'nosniff' });
+  res.writeHead(200, { ...SECURITY_HEADERS, 'Content-Type': MIME[path.extname(file)] || 'application/octet-stream', 'Cache-Control': 'no-cache' });
   fs.createReadStream(file).pipe(res);
 }
 
@@ -508,6 +524,13 @@ const server = http.createServer(async (req, res) => {
 
 load();
 if (require.main === module) {
-  server.listen(PORT, () => console.log(`Kita Makin Kenal jalan di http://localhost:${PORT}`));
+  server.listen(PORT, HOST, () => console.log(`Kita Makin Kenal jalan di http://${HOST}:${PORT} (data: ${DATA_FILE})`));
+  // Penutupan bersih saat systemd/Docker mengirim SIGTERM: berhenti menerima koneksi, simpan data, lalu keluar.
+  const shutdown = (sig) => {
+    console.log(`${sig} diterima, menyimpan data lalu keluar…`);
+    server.close(() => { try { save(); } finally { process.exit(0); } });
+    setTimeout(() => { try { save(); } finally { process.exit(0); } }, 5000).unref(); // jaga-jaga koneksi menggantung
+  };
+  for (const sig of ['SIGTERM', 'SIGINT']) process.on(sig, () => shutdown(sig));
 }
 module.exports = { server, couples, accounts, sessions, config, limiter, load, save }; // diekspor hanya untuk tes

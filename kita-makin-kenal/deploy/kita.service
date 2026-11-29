@@ -1,0 +1,43 @@
+[Unit]
+Description=Kita Makin Kenal (game pasangan)
+After=network.target
+
+[Service]
+Type=simple
+User=kita
+Group=kita
+WorkingDirectory=/opt/kita-makin-kenal
+# install.sh mengganti /usr/bin/node dengan lokasi node di servermu.
+ExecStart=/usr/bin/node server.js
+Restart=on-failure
+RestartSec=3
+
+Environment=NODE_ENV=production
+Environment=HOST=127.0.0.1
+Environment=PORT=3000
+Environment=DATA_FILE=/var/lib/kita/data.json
+Environment=TRUST_PROXY=1
+# Pengaturan tambahan (opsional), mis. DAILY_QUESTION_LIMIT=6 atau TZ_OFFSET_MIN=420, taruh di berkas ini:
+EnvironmentFile=-/etc/kita-makin-kenal.env
+
+# Folder data dibuat otomatis, hanya bisa dibaca user kita.
+StateDirectory=kita
+StateDirectoryMode=0700
+
+# Pengerasan: aplikasi hanya boleh menulis ke /var/lib/kita.
+NoNewPrivileges=true
+PrivateTmp=true
+PrivateDevices=true
+ProtectSystem=strict
+ProtectHome=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+RestrictNamespaces=true
+LockPersonality=true
+CapabilityBoundingSet=
+SystemCallArchitectures=native
+
+[Install]
+WantedBy=multi-user.target

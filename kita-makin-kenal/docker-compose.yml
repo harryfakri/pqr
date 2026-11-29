@@ -1,0 +1,35 @@
+# Jalur Docker: aplikasi + Caddy (HTTPS otomatis dari Let's Encrypt).
+# Pakai:  cp .env.example .env   (isi DOMAIN)   lalu   docker compose up -d --build
+services:
+  app:
+    build: .
+    restart: unless-stopped
+    environment:
+      TRUST_PROXY: "1"   # aman: app tidak dibuka ke luar, hanya Caddy yang bisa menjangkaunya
+      DAILY_QUESTION_LIMIT: ${DAILY_QUESTION_LIMIT:-6}
+      TZ_OFFSET_MIN: ${TZ_OFFSET_MIN:-420}
+    volumes:
+      - kita-data:/data
+    expose:
+      - "3000"
+
+  caddy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    depends_on:
+      - app
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    environment:
+      DOMAIN: ${DOMAIN:?Isi DOMAIN di berkas .env (mis. kita.contoh.com)}
+    volumes:
+      - ./deploy/Caddyfile.docker:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+      - caddy-config:/config
+
+volumes:
+  kita-data:
+  caddy-data:
+  caddy-config:

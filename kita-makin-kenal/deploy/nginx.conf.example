@@ -1,0 +1,30 @@
+# Alternatif Caddy: Nginx + Certbot (jalur systemd, aplikasi di 127.0.0.1:3000).
+#
+# 1) Simpan sebagai /etc/nginx/sites-available/kita  lalu  ln -s ke sites-enabled/
+# 2) Ganti kita.contoh.com dengan domainmu
+# 3) sudo nginx -t && sudo systemctl reload nginx
+# 4) sudo certbot --nginx -d kita.contoh.com      (menambahkan HTTPS otomatis)
+#
+# PENTING: X-Forwarded-For harus DITIMPA dengan $remote_addr (bukan $proxy_add_x_forwarded_for).
+# Aplikasi memakai entri pertama header itu untuk pembatas percobaan login; kalau klien boleh
+# mengirim header sendiri, ia bisa memalsukan IP dan menghindari pembatas.
+
+server {
+    listen 80;
+    listen [::]:80;
+    server_name kita.contoh.com;
+
+    client_max_body_size 32k;
+
+    add_header Strict-Transport-Security "max-age=31536000" always;
+    server_tokens off;
+
+    location / {
+        proxy_pass http://127.0.0.1:3000;
+        proxy_http_version 1.1;
+        proxy_set_header Host $host;
+        proxy_set_header X-Forwarded-For $remote_addr;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_read_timeout 30s;
+    }
+}

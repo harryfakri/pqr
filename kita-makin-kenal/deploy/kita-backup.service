@@ -1,0 +1,9 @@
+[Unit]
+Description=Cadangan data Kita Makin Kenal
+
+[Service]
+Type=oneshot
+Environment=DATA_FILE=/var/lib/kita/data.json
+Environment=BACKUP_DIR=/var/backups/kita
+Environment=KEEP_DAYS=30
+ExecStart=/bin/bash /opt/kita-makin-kenal/deploy/backup.sh

@@ -10,8 +10,13 @@ node server.js          # butuh Node 18+, tanpa npm install
 ```
 Buka di dua browser/HP: masing-masing **daftar akun** (email + kata sandi), lalu satu orang "Buat ruang berdua" dan yang lain "Gabung" pakai kode 6 huruf (atau link undangan `?kode=XXXXXX`).
 
-Tes (semua tanpa dependensi): `for f in tests/*.js; do node $f; done`
-— `smoke.js` alur 2 pemain via API, `accounts.js` daftar/masuk/keluar/sesi/pembatas, `auth.js` hash & validasi, `kitten.js` logika kitten & keaktifan, `streak.js` streak, `cat.js` validitas SVG kucing, `questions.js` kualitas bank pertanyaan
+Tes (semua tanpa dependensi): `npm test` (atau `node tests/run-all.js`; satu berkas: `node tests/smoke.js`)
+— `smoke.js` alur 2 pemain via API, `accounts.js` daftar/masuk/keluar/sesi/pembatas, `auth.js` hash & validasi, `kitten.js` logika kitten & keaktifan, `streak.js` streak, `cat.js` validitas SVG kucing, `questions.js` kualitas bank pertanyaan, `http.js` header keamanan/health/SIGTERM, `reset-password.js` alat admin
+
+## Pasang di server sendiri
+Lihat **[DEPLOY.md](DEPLOY.md)**: dua jalur siap pakai, **Docker Compose** (HTTPS otomatis lewat Caddy) atau **systemd** (`sudo bash deploy/install.sh`),
+lengkap dengan cadangan harian, alat reset kata sandi, dan daftar periksa keamanan. Server memakai `HOST`, `PORT`, `DATA_FILE`, `TRUST_PROXY`
+(lihat tabel di DEPLOY.md), punya endpoint kesehatan `GET /api/health`, dan menutup diri dengan bersih saat menerima SIGTERM.
 
 ## Akun & login
 - Tiap orang punya **akun sendiri** (email + kata sandi, minimal 8 karakter). Kode undangan hanya dipakai **sekali** untuk

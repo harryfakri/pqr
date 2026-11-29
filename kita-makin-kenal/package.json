@@ -1,0 +1,12 @@
+{
+  "name": "kita-makin-kenal",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Game web berdua untuk saling mengenal pasangan, lengkap dengan kitten yang dirawat bersama.",
+  "license": "UNLICENSED",
+  "engines": { "node": ">=18" },
+  "scripts": {
+    "start": "node server.js",
+    "test": "node tests/run-all.js"
+  }
+}
