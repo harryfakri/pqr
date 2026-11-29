@@ -9,6 +9,7 @@ let formDraft = null;   // isi form pertanyaan yang sedang dikerjakan
 let pollTimer = null;
 let modal = null;
 let tab = 'level'; // 'level' | 'kitten'
+let renaming = false; // formulir usul nama di tab kitten
 
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
@@ -57,7 +58,8 @@ async function refresh() {
     if (changed) {
       applyState(next);
       // jangan merusak form yang sedang diisi
-      if (!(view.name === 'question' && view.editing)) render();
+      const typing = document.activeElement && document.activeElement.matches('input, textarea');
+      if (!(view.name === 'question' && view.editing) && !typing) render();
     }
   } catch { /* abaikan error jaringan sesaat */ }
 }
@@ -107,7 +109,7 @@ function topbar() {
 function tabs() {
   const alert = state.kitten.mood !== 'senang' && state.kitten.mood !== 'tidur' ? ' <span class="dot" aria-label="perlu perhatian"></span>' : '';
   return `<nav class="tabs" role="tablist"><button role="tab" aria-selected="${tab === 'level'}" data-tab="level">💞 Level</button>
-    <button role="tab" aria-selected="${tab === 'kitten'}" data-tab="kitten">🐱 ${esc(state.kitten.name)}${alert}</button></nav>`;
+    <button role="tab" aria-selected="${tab === 'kitten'}" data-tab="kitten">🐱 ${esc(state.kitten.name || 'Kitten')}${alert}</button></nav>`;
 }
 function bindTabs() {
   app.querySelectorAll('[data-tab]').forEach((b) => { b.onclick = () => { tab = b.dataset.tab; view = { name: 'main' }; render(); }; });
@@ -163,7 +165,10 @@ function renderMain() {
     extra = `<div class="card"><h3>🎯 Misi Dunia Nyata</h3><p>${esc(m.text)}</p>
       ${m.meDone ? `<p class="muted">Kamu sudah centang. ${m.partnerDone ? '' : `Nunggu ${esc(s.partner.name)} juga ya…`}</p>`
         : `<button class="btn" id="mission">Sudah kami lakukan 💞</button>`}
-      <p class="muted small" style="margin-top:8px">Level berikutnya terbuka kalau kalian berdua sudah melakukan misi ini.</p></div>`;
+      <p class="muted small" style="margin-top:8px">Level berikutnya terbuka kalau kalian berdua sudah melakukan misi ini${c.gate.required ? ' dan kitten sudah cukup besar' : ''}.</p></div>
+      ${m.meDone && m.partnerDone && !c.gate.ok ? `<div class="card"><h3>🐱 Tinggal nunggu kitten tumbuh</h3>
+        <p>Misi sudah beres! Level berikutnya butuh kitten tahap <b>${esc(c.gate.stage)}</b> (${c.gate.xp}/${c.gate.needXp} poin). Rawat bareng-bareng ya.</p>
+        <button class="btn ghost" data-tab="kitten">Ke kitten 🐾</button></div>` : ''}`;
   } else if (c.phase === 'retry') {
     extra = `<div class="card"><h3>🔁 Belum nyambung banget nih</h3>
       <p>Skor kalian ${c.percent}%, sedangkan syarat naik level ${s.passScore}%. Baca dulu "Topik buat dibicarakan" di bawah, ngobrol, lalu ulang level ini.</p>
@@ -184,10 +189,12 @@ function renderMain() {
         <div><h2>${c.emoji} ${esc(c.title)}</h2><p class="muted" style="margin:0">${esc(c.desc)}</p></div></div>
       <div class="bar" role="progressbar" aria-valuenow="${pct}" aria-valuemin="0" aria-valuemax="100"><i style="width:${pct}%"></i></div>
       <p class="muted small">${c.revealedCount} dari ${c.questions.length} pertanyaan terbuka · skor kecocokan minimal ${s.passScore}% buat naik</p>
+      ${c.gate.required ? `<p class="small" style="margin:0">🐱 Syarat naik: kitten tahap <b>${esc(c.gate.stage)}</b> <span class="muted">(${Math.min(c.gate.xp, c.gate.needXp)}/${c.gate.needXp} poin)</span> ${c.gate.ok ? '✅' : ''}</p>` : ''}
     </div>
     <ul class="qlist" style="padding:0">${items}</ul>${extra}${talkHtml}${modalHtml()}`;
   bindLogout(); bindTabs(); bindModal();
   app.querySelectorAll('[data-q]').forEach((b) => { b.onclick = () => { view = { name: 'question', id: b.dataset.q, step: 1, self: null, guess: null }; render(); }; });
+  app.querySelectorAll('[data-tab]').forEach((b) => { b.onclick = () => { tab = b.dataset.tab; render(); }; });
   const m = document.getElementById('mission');
   if (m) m.onclick = async () => { m.disabled = true; try { applyState(await api('/api/mission', {})); render(); } catch (e) { toast(e.message); m.disabled = false; } };
   for (const [id, same] of [['retry', false], ['retry-same', true]]) {
@@ -222,12 +229,14 @@ function renderKitten() {
   app.innerHTML = `${topbar()}${tabs()}
     <div class="card center kitten-card">
       <div class="cat-stage ${k.sleeping ? 'zz' : ''}"><div class="cat" style="font-size:${SIZE[sg.index]}rem" aria-hidden="true">${face}</div><div class="acc" aria-hidden="true">${acc}</div></div>
-      <h2>${esc(k.name)} <button class="link small" id="rename" aria-label="Ganti nama kitten">✏️</button></h2>
+      <h2>${esc(k.name || 'Kitten tanpa nama')} ${k.named ? '<button class="link small" id="rename" aria-label="Usulkan nama baru">✏️</button>' : ''}</h2>
       <p class="say">“${esc(k.say)}”</p>
       <div class="badges"><span class="badge">${sg.name}</span><span class="badge ok">🐟 ${state.coins}</span>${k.sick ? '<span class="badge wait">Sakit</span>' : ''}${k.mess ? '<span class="badge wait">Kotor</span>' : ''}</div>
       <div class="bar" style="margin-top:12px" title="Pertumbuhan"><i style="width:${xpPct}%"></i></div>
       <p class="muted small">${sg.next ? `Tumbuh jadi tahap berikutnya: ${k.xp}/${sg.next} poin` : 'Sudah dewasa! 🎉'}</p>
+      ${gateHint()}
     </div>
+    ${namingCard(k)}
     <div class="card stats">
       ${bar('Kenyang', '🍗', st.kenyang)}${bar('Senang', '🎾', st.fun)}${bar('Energi', '⚡', st.energy)}${bar('Kebelet', '🚽', st.bladder, true)}${bar('Sehat', '❤️', st.health)}
     </div>
@@ -252,10 +261,40 @@ function renderKitten() {
       catch (e) { toast(e.message); }
     };
   });
-  document.getElementById('rename').onclick = async () => {
-    const n = prompt('Nama kitten kalian?', k.name);
-    if (n && n.trim()) { try { applyState(await api('/api/kitten/name', { name: n })); render(); } catch (e) { toast(e.message); } }
-  };
+  const rn = document.getElementById('rename');
+  if (rn) rn.onclick = () => { renaming = true; renderKitten(); };
+  const nf = document.getElementById('name-form');
+  if (nf) {
+    nf.onsubmit = async (e) => {
+      e.preventDefault();
+      try { applyState(await api('/api/kitten/name', { name: document.getElementById('name-in').value })); renaming = !!state.kitten.naming.mine; render(); }
+      catch (er) { toast(er.message); }
+    };
+    const ag = document.getElementById('name-agree');
+    if (ag) ag.onclick = async () => { try { applyState(await api('/api/kitten/name', { agree: true })); renaming = false; render(); } catch (er) { toast(er.message); } };
+    const cx = document.getElementById('name-cancel');
+    if (cx) cx.onclick = () => { renaming = false; render(); };
+  }
+}
+
+function namingCard(k) {
+  const n = k.naming, p = esc(state.partner.name);
+  if (k.named && !renaming && !n.partner && !n.mine) return ''; // ada usulan yang menggantung -> tetap tampil
+  return `<div class="card"><h3>${k.named ? '✏️ Usul nama baru' : '🐾 Kasih nama kitten kalian'}</h3>
+    <p class="muted small">Nama baru sah kalau <b>kalian berdua</b> sepakat: usulkan nama yang sama, atau setujui usulan pasanganmu.</p>
+    ${n.partner ? `<div class="verdict talk" style="margin:0 0 10px">${p} mengusulkan <b>${esc(n.partner)}</b>
+      <button class="btn sm" id="name-agree" type="button" style="margin-left:8px">Setuju 👍</button></div>` : `<p class="muted small">${p} belum mengusulkan nama.</p>`}
+    ${n.mine ? `<p class="small">Usulanmu: <b>${esc(n.mine)}</b>. ${n.partner ? 'Beda dengan usulan pasanganmu, diskusikan dulu ya 💬' : `Nunggu ${p} setuju…`}</p>` : ''}
+    <form id="name-form">
+      <input type="text" id="name-in" maxlength="16" placeholder="mis. Mochi, Bola Bulu, Cimol" value="${esc(n.mine || '')}" required aria-label="Usulan nama">
+      <div class="row"><button class="btn" type="submit">${n.mine ? 'Ganti usulanku' : 'Usulkan nama'}</button>${k.named && !n.mine ? '<button class="btn ghost" type="button" id="name-cancel">Batal</button>' : ''}</div>
+    </form></div>`;
+}
+
+function gateHint() {
+  const c = state.current;
+  if (!c || state.finished || !c.gate.required) return '';
+  return `<p class="small" style="margin:6px 0 0">🔒 Naik dari Level ${c.id} butuh kitten tahap <b>${esc(c.gate.stage)}</b>: ${c.gate.ok ? 'sudah tercapai ✅' : `${c.gate.xp}/${c.gate.needXp} poin`}</p>`;
 }
 
 function modalHtml() {

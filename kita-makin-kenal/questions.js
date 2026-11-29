@@ -8,11 +8,14 @@
 const PASS_SCORE = 50; // % skor sinkron minimal untuk naik level
 // Tiap kali level dimulai/diulang, server menarik pertanyaan dari `bank` sesuai kuota ini
 // (mengutamakan yang belum pernah muncul untuk pasangan tsb).
+// needStage: tahap kitten minimal (indeks STAGES di kitten.js) untuk menyelesaikan level tsb.
+// L2 -> 1 (Anak): masuk Level 3 butuh kitten minimal "Anak". L3 -> 2 (Remaja): syarat tamat MVP.
 const ROUND = { tebak: 4, sepakat: 1, ceritakan: 1 };
 
 const LEVELS = [
   {
     id: 1,
+    needStage: 0,
     title: 'Kenalan Ulang',
     emoji: '🌱',
     desc: 'Pemanasan dulu. Seberapa hafal kamu sama selera pasanganmu?',
@@ -45,6 +48,7 @@ const LEVELS = [
   },
   {
     id: 2,
+    needStage: 1,
     title: 'Kebiasaan',
     emoji: '⏰',
     desc: 'Rutinitas, kebiasaan aneh, dan hal-hal kecil yang bikin gemas (atau kesal).',
@@ -77,6 +81,7 @@ const LEVELS = [
   },
   {
     id: 3,
+    needStage: 2,
     title: 'Masa Lalu',
     emoji: '📸',
     desc: 'Mengintip masa kecil dan masa sekolah. Siap-siap ada cerita memalukan.',

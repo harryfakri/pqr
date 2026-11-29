@@ -4,7 +4,7 @@ const assert = require('node:assert/strict');
 const os = require('node:os');
 const path = require('node:path');
 process.env.DATA_FILE = path.join(os.tmpdir(), `kmk-test-${process.pid}.json`);
-const { server } = require('../server');
+const { server, couples } = require('../server');
 const { LEVELS } = require('../questions');
 
 server.listen(0, async () => {
@@ -42,6 +42,19 @@ server.listen(0, async () => {
       st = (await call('/api/state', a)).data;
       assert.equal(st.level, def.id, 'belum naik karena pasangan belum misi');
       await call('/api/mission', b, {});
+      if (def.needStage > 0) { // gerbang tumbuh: misi beres tapi kitten belum cukup besar -> tidak naik
+        st = (await call('/api/state', a)).data;
+        assert.equal(st.level, def.id, 'tertahan gerbang kitten');
+        assert.equal(st.current.gate.ok, false); assert.equal(st.current.gate.required, true);
+        const k = couples[st.code].kitten;
+        k.xp = st.current.gate.needXp - 1;
+        await call('/api/mission', a, {}); // kurang 1 poin -> tetap tertahan
+        assert.equal((await call('/api/state', a)).data.level, def.id);
+        k.xp = st.current.gate.needXp; // gerbang terpenuhi
+        if (def.id === 2) await call('/api/mission', a, {});                 // dipicu ulang lewat misi
+        else assert.equal((await call('/api/kitten/act', a, { action: 'play' })).status, 200); // dipicu lewat merawat kitten
+        assert.equal((await call('/api/state', a)).data.level, def.id + 1, 'naik setelah kitten cukup besar');
+      }
     }
     sa = (await call('/api/state', a)).data;
     assert.equal(sa.finished, true); assert.equal(sa.history.length, LEVELS.length);
@@ -86,7 +99,7 @@ server.listen(0, async () => {
 
     // ---- kitten lewat API ----
     const k0 = (await call('/api/state', d)).data;
-    assert.equal(k0.kitten.name, 'Mochi'); assert.ok(k0.coins >= 20);
+    assert.equal(k0.kitten.name, null); assert.equal(k0.kitten.named, false); assert.ok(k0.coins >= 20);
     assert.equal(k0.kitten.log.length, 0);
     const before = k0.coins;
     let r = await call('/api/kitten/act', d, { action: 'feed', food: 'fish' });
@@ -94,8 +107,30 @@ server.listen(0, async () => {
     assert.equal(r.data.kitten.log[0].name, 'P'); assert.equal(r.data.kitten.log[0].id, undefined);
     assert.equal((await call('/api/kitten/act', e, { action: 'feed', food: 'fish' })).status, 409, 'sudah kenyang');
     assert.equal((await call('/api/kitten/act', e, { action: 'terbang' })).status, 409);
-    assert.equal((await call('/api/kitten/name', e, { name: 'Bola Bulu' })).data.kitten.name, 'Bola Bulu');
-    assert.equal((await call('/api/kitten/name', e, { name: '  ' })).status, 400);
+    // ---- nama harus disepakati berdua ----
+    const nm = async (tok, body) => call('/api/kitten/name', tok, body);
+    assert.equal((await nm(e, { name: '  ' })).status, 400);
+    assert.equal((await nm(d, { agree: true })).status, 409, 'belum ada usulan pasangan');
+    let n1 = (await nm(d, { name: 'Bola Bulu' })).data.kitten;
+    assert.equal(n1.named, false, 'satu usulan belum cukup');
+    assert.equal(n1.naming.mine, 'Bola Bulu'); assert.equal(n1.naming.partner, null);
+    let n2 = (await call('/api/state', e)).data.kitten;
+    assert.equal(n2.naming.partner, 'Bola Bulu'); assert.equal(n2.naming.mine, null);
+    n2 = (await nm(e, { name: 'Cimol' })).data.kitten;
+    assert.equal(n2.named, false, 'usulan beda -> belum sah');
+    // saling setuju lewat "agree": d menyetujui usulan e
+    let n3 = (await nm(d, { agree: true })).data;
+    assert.equal(n3.kitten.name, 'Cimol'); assert.equal(n3.kitten.named, true);
+    assert.deepEqual(n3.kitten.naming, { mine: null, partner: null }, 'usulan dibersihkan setelah sepakat');
+    // usulan sama (beda huruf besar & spasi) otomatis sah, memakai ejaan usulan yang lebih dulu
+    await nm(d, { name: 'Mochi  Kecil' });
+    const n4 = (await nm(e, { name: 'mochi kecil' })).data.kitten;
+    assert.equal(n4.name, 'Mochi  Kecil', 'memakai ejaan usulan yang lebih dulu');
+    assert.equal(n4.named, true);
+    // ganti nama lagi harus disepakati berdua juga: usulan satu pihak tidak mengubah nama
+    const n5 = (await nm(d, { name: 'Tuan Meong' })).data.kitten;
+    assert.equal(n5.name, n4.name);
+
     // koin dari pertanyaan: pasangan baru, jawaban ke-2 membuka pertanyaan -> +5; ulang level tidak memberi lagi
     const x = (await call('/api/create', null, { name: 'X' })).data.token;
     const y = (await call('/api/join', null, { code: (await call('/api/state', x)).data.code, name: 'Y' })).data.token;

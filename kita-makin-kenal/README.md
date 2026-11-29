@@ -30,6 +30,11 @@ Tiap pasangan punya satu kitten (tab "Kitten"). Status turun seiring waktu nyata
 - Main di waktu berdekatan dengan pasangan (15 menit) = bonus kompak.
 - 🐟 didapat dari pertanyaan yang terbuka (+5, sekali per pertanyaan) dan naik level (+30). Mulai dengan 20 🐟.
 - Kitten tumbuh (Bayi → Anak → Remaja → Dewasa) lewat poin dari perawatan dan naik level.
+- **Satu kitten per pasangan**, dirawat berdua. Ia lahir tanpa nama; nama baru sah kalau kalian berdua sepakat
+  (usulkan nama yang sama, atau tekan "Setuju" pada usulan pasangan). Ganti nama juga harus disepakati berdua.
+- **Gerbang tumbuh**: naik level butuh kitten cukup besar (`needStage` di `questions.js`): selesai Level 2 → masuk Level 3 butuh
+  tahap **Anak** (60 poin); selesai Level 3 (tamat MVP) butuh **Remaja** (180 poin). Level baru terbuka otomatis begitu
+  skor, misi berdua, dan tahap kitten terpenuhi, termasuk kalau kitten baru cukup besar setelah misi selesai.
 - Kitten tidak pernah mati: kalau ditelantarkan ia jatuh sakit dan lemas, bisa dipulihkan di dokter.
 - Konstanta laju turun/biaya ada di `kitten.js`. `KITTEN_SPEED=60 node server.js` mempercepat waktu (1 menit = 1 jam) untuk demo.
 

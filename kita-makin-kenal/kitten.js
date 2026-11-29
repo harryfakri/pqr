@@ -21,7 +21,7 @@ const STAGES = [
 const clamp = (v, lo = 0, hi = 100) => Math.max(lo, Math.min(hi, v));
 
 function newKitten(now = Date.now()) {
-  return { name: 'Mochi', xp: 0, kenyang: 80, fun: 80, energy: 90, bladder: 10, health: 100, sleeping: false, sick: false, mess: false, t: now, log: [] };
+  return { name: null, votes: {}, xp: 0, kenyang: 80, fun: 80, energy: 90, bladder: 10, health: 100, sleeping: false, sick: false, mess: false, t: now, log: [] };
 }
 
 function step(k, dt) {
@@ -68,14 +68,30 @@ function moodOf(k) {
   if (k.kenyang < 30) return ['lapar', 'Laper banget… kasih makan dong 🍽️'];
   if (k.energy < 25) return ['ngantuk', 'Ngantuk… pengen tidur 🥱'];
   if (k.fun < 30) return ['bosan', 'Bosen nih… main yuk, berdua juga boleh 🎾'];
+  if (!k.name) return ['senang', 'Aku belum punya nama… kalian berdua kasih aku nama yang disepakati ya 🥺'];
   return ['senang', 'Purr purr… kalian berdua baik banget 💕'];
+}
+
+// Nama harus disepakati berdua: tiap pemain mengusulkan, nama sah kalau usulan keduanya sama
+// (tanpa memedulikan huruf besar/kecil & spasi ganda). Mengembalikan true kalau nama berubah.
+const normName = (s) => String(s).normalize('NFKC').toLowerCase().replace(/\s+/g, ' ').trim();
+function proposeName(k, playerId, partnerId, name) {
+  k.votes ||= {};
+  k.votes[playerId] = name;
+  const other = k.votes[partnerId];
+  if (other && normName(other) === normName(name)) {
+    k.name = other; // pakai ejaan usulan yang lebih dulu masuk
+    k.votes = {};
+    return true;
+  }
+  return false;
 }
 
 // Tampilan aman untuk dikirim ke klien (angka dibulatkan, tanpa id pemain).
 function view(k) {
   const [mood, say] = moodOf(k);
   return {
-    name: k.name, xp: k.xp, stage: stageOf(k.xp), mood, say,
+    name: k.name, named: !!k.name, xp: k.xp, stage: stageOf(k.xp), mood, say,
     sleeping: k.sleeping, sick: k.sick, mess: k.mess,
     stats: { kenyang: Math.round(k.kenyang), fun: Math.round(k.fun), energy: Math.round(k.energy), bladder: Math.round(k.bladder), health: Math.round(k.health) },
     log: k.log.slice(-8).reverse().map(({ name, act, at }) => ({ name, act, at })),
@@ -148,4 +164,4 @@ function act(k, action, ctx) {
   }
 }
 
-module.exports = { newKitten, tick, view, act, stageOf, STAGES, FISH_COST, DOCTOR_COST };
+module.exports = { newKitten, tick, view, act, proposeName, stageOf, STAGES, FISH_COST, DOCTOR_COST };

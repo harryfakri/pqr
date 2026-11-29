@@ -24,7 +24,7 @@ const tokenIndex = new Map(); // token -> { couple, player }
 function load() {
   try { couples = JSON.parse(fs.readFileSync(DATA_FILE, 'utf8')); } catch { couples = {}; }
   tokenIndex.clear();
-  for (const c of Object.values(couples)) { c.rounds ||= {}; c.seen ||= {}; c.rewarded ||= []; c.coins ??= START_COINS; c.kitten ||= Kitten.newKitten(); }
+  for (const c of Object.values(couples)) { c.rounds ||= {}; c.seen ||= {}; c.rewarded ||= []; c.coins ??= START_COINS; c.kitten ||= Kitten.newKitten(); c.kitten.votes ||= {}; }
   for (const c of Object.values(couples)) for (const p of c.players) tokenIndex.set(p.token, { couple: c, player: p });
 }
 function save() {
@@ -124,6 +124,8 @@ function buildState(couple, me) {
   Kitten.tick(couple.kitten);
   out.coins = couple.coins;
   out.kitten = Kitten.view(couple.kitten);
+  const votes = couple.kitten.votes || {};
+  out.kitten.naming = { mine: votes[me.id] || null, partner: partner ? votes[partner.id] || null : null };
   if (!partner || finished) return out;
 
   const def = levelDef(couple.level);
@@ -153,8 +155,31 @@ function buildState(couple, me) {
     mission: allRevealed && percent >= PASS_SCORE
       ? { text: def.mission, meDone: done.includes(me.id), partnerDone: done.includes(partner.id) }
       : null,
+    gate: gateOf(couple, def),
   };
   return out;
+}
+
+// Gerbang tumbuh: tahap kitten minimal agar level bisa diselesaikan.
+function gateOf(couple, def) {
+  const need = Kitten.STAGES[def.needStage || 0];
+  const xp = couple.kitten.xp;
+  return { stage: need.name, needXp: need.xp, xp, required: (def.needStage || 0) > 0, ok: xp >= need.xp };
+}
+
+// Naik level kalau: skor cukup + kedua pemain sudah menjalankan misi + kitten cukup besar.
+// Dipanggil setelah misi dicentang DAN setelah kitten diurus (xp bisa baru memenuhi gerbang).
+function tryAdvance(couple) {
+  const def = levelDef(couple.level);
+  if (!def || couple.players.length < 2) return false;
+  const st = buildState(couple, couple.players[0]).current;
+  const done = couple.missions[couple.level] || [];
+  if (st.phase !== 'mission' || done.length < 2 || !st.gate.ok) return false;
+  couple.history.push({ level: couple.level, percent: st.percent, at: Date.now() });
+  couple.level += 1;
+  couple.coins += REWARD_LEVEL;
+  couple.kitten.xp += XP_LEVEL;
+  return true;
 }
 
 // ---------- endpoint ----------
@@ -219,12 +244,7 @@ const routes = {
     if (!st.current || st.current.phase !== 'mission') fail(400, 'Misi belum terbuka.');
     const done = (couple.missions[couple.level] ||= []);
     if (!done.includes(player.id)) done.push(player.id);
-    if (done.length === 2) { // keduanya sudah menjalankan misi -> naik level
-      couple.history.push({ level: couple.level, percent: st.current.percent, at: Date.now() });
-      couple.level += 1;
-      couple.coins += REWARD_LEVEL;
-      couple.kitten.xp += XP_LEVEL;
-    }
+    tryAdvance(couple);
     save();
     return buildState(couple, player);
   },
@@ -236,14 +256,21 @@ const routes = {
     const r = Kitten.act(k, String(body.action), { coins: couple.coins, id: player.id, name: player.name, now, food: body.food });
     if (r.error) fail(409, r.error);
     couple.coins += r.coins;
+    tryAdvance(couple); // perawatan menambah xp -> mungkin gerbang tumbuh terpenuhi
     save();
     return { ...buildState(couple, player), msg: r.msg };
   },
   'POST /api/kitten/name'(req, body) {
     const { couple, player } = auth(req);
-    couple.kitten.name = cleanText(body.name, 16) || fail(400, 'Namanya jangan kosong ya.');
+    const partner = couple.players.find((p) => p.id !== player.id) || fail(400, 'Pasanganmu belum bergabung.');
+    const k = couple.kitten;
+    // body.agree: setuju dengan usulan pasangan; selain itu mengusulkan nama sendiri
+    const name = body.agree === true
+      ? ((k.votes || {})[partner.id] || fail(409, 'Pasanganmu belum mengusulkan nama.'))
+      : (cleanText(body.name, 16) || fail(400, 'Namanya jangan kosong ya.'));
+    const agreed = Kitten.proposeName(k, player.id, partner.id, name);
     save();
-    return buildState(couple, player);
+    return { ...buildState(couple, player), msg: agreed ? `Sepakat! Kitten kalian bernama ${k.name} 🎉` : 'Usulanmu tersimpan. Nunggu pasanganmu setuju…' };
   },
   'POST /api/retry'(req, body) {
     const { couple, player } = auth(req);
@@ -312,4 +339,4 @@ load();
 if (require.main === module) {
   server.listen(PORT, () => console.log(`Kita Makin Kenal jalan di http://localhost:${PORT}`));
 }
-module.exports = { server };
+module.exports = { server, couples }; // couples diekspor hanya untuk tes
