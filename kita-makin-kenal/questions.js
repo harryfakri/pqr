@@ -8,9 +8,10 @@
 const PASS_SCORE = 50; // % skor sinkron minimal untuk naik level
 // Tiap kali level dimulai/diulang, server menarik pertanyaan dari `bank` sesuai kuota ini
 // (mengutamakan yang belum pernah muncul untuk pasangan tsb).
-// needStage: tahap kitten minimal (indeks STAGES di kitten.js) untuk menyelesaikan level tsb.
-// L2 -> 1 (Anak): masuk Level 3 butuh kitten minimal "Anak". L3 -> 2 (Remaja): syarat tamat MVP.
-// Ambang poin tiap tahap ada di STAGES (kitten.js).
+// needStage: tahap kitten minimal (indeks STAGES di kitten.js: 0 Bayi, 1 Anak, 2 Remaja, 3 Dewasa) untuk
+// MENYELESAIKAN level tsb (jadi syarat masuk level berikutnya). Ambang poin tiap tahap ada di STAGES (kitten.js).
+//   L1: Bayi | L2-L4: Anak (masuk Level 3 butuh "Anak") | L5-L9: Remaja | L10 (tamat): Dewasa
+// Level 4-10 ada di folder levels/ (satu berkas per level).
 const ROUND = { tebak: 8, sepakat: 2, ceritakan: 2 }; // 12 pertanyaan per level (±2 hari dengan jatah 6/hari)
 
 const LEVELS = [
@@ -118,7 +119,7 @@ const LEVELS = [
   },
   {
     id: 3,
-    needStage: 2,
+    needStage: 1,
     title: 'Masa Lalu',
     emoji: '📸',
     desc: 'Mengintip masa kecil dan masa sekolah. Siap-siap ada cerita memalukan.',
@@ -167,5 +168,7 @@ const LEVELS = [
     ],
   },
 ];
+
+LEVELS.push(...require('./levels'));
 
 module.exports = { LEVELS, PASS_SCORE, ROUND };

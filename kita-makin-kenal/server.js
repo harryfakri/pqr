@@ -194,6 +194,14 @@ function buildState(couple, me) {
   const votes = couple.kitten.votes || {};
   out.kitten.activity = Kitten.activity(couple.kitten, [{ id: me.id, name: me.name, me: true }, ...(partner ? [{ id: partner.id, name: partner.name }] : [])]);
   out.kitten.naming = { mine: votes[me.id] || null, partner: partner ? votes[partner.id] || null : null };
+  if (partner) {
+    const sinfo = Streak.streakInfo(couple.days, couple.players.map((p) => p.id), Date.now());
+    const todayList = couple.days[sinfo.today] || [];
+    out.streak = {
+      current: sinfo.current, best: Math.max(couple.bestStreak, sinfo.current), atRisk: sinfo.atRisk, todayDone: sinfo.todayDone,
+      me: todayList.includes(me.id), partner: todayList.includes(partner.id), next: sinfo.next,
+    };
+  }
   if (!partner || finished) return out;
 
   const def = levelDef(couple.level);
@@ -218,12 +226,6 @@ function buildState(couple, me) {
   const allRevealed = revealedCount === questions.length;
   const percent = possible ? Math.round((got / possible) * 100) : 0;
   const done = couple.missions[couple.level] || [];
-  const sinfo = Streak.streakInfo(couple.days, couple.players.map((p) => p.id), Date.now());
-  const todayList = couple.days[sinfo.today] || [];
-  out.streak = {
-    current: sinfo.current, best: Math.max(couple.bestStreak, sinfo.current), atRisk: sinfo.atRisk, todayDone: sinfo.todayDone,
-    me: todayList.includes(me.id), partner: todayList.includes(partner.id), next: sinfo.next,
-  };
   out.daily = { limit: config.dailyLimit, used: openedToday(couple), remaining };
   out.current = {
     id: def.id, title: def.title, emoji: def.emoji, desc: def.desc,

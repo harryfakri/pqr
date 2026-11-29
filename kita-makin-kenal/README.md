@@ -27,6 +27,23 @@ Tes (semua tanpa dependensi): `for f in tests/*.js; do node $f; done`
 - Format data v2 (`couples`, `accounts`, `sessions`). Berkas lama dari versi tanpa akun masih terbaca, tetapi ruangnya tidak
   bisa dibuka lagi karena belum ditautkan ke akun.
 
+## 10 level
+| Lv | Tema | Isi | Gerbang kitten |
+|---|---|---|---|
+| 1 🌱 | Kenalan Ulang | selera, makanan, film, kencan ideal | Bayi |
+| 2 ⏰ | Kebiasaan | rutinitas, kebiasaan kecil, hal yang bikin gemas | Anak |
+| 3 📸 | Masa Lalu | masa kecil, sekolah, nostalgia | Anak |
+| 4 🧩 | Karakter | cara menghadapi marah, stres, senang | Anak |
+| 5 💬 | Komunikasi | bahasa kasih, minta maaf, cara bertengkar yang sehat | Remaja |
+| 6 🧭 | Nilai Hidup | uang, keluarga, prinsip, batasan | Remaja |
+| 7 🤗 | Kedekatan | rasa aman, perhatian, kasih sayang (sopan, menghormati batasan) | Remaja |
+| 8 🌅 | Mimpi Bersama | karier, tempat tinggal, keluarga, gaya hidup | Remaja |
+| 9 🌪️ | Skenario Sulit | krisis, uang menipis, saling menguatkan | Remaja |
+| 10 💍 | Soulmate | ujian akhir: gabungan semua tema | Dewasa |
+
+Tiap level punya **misi dunia nyata** (mis. Level 5: latihan kalimat "Aku merasa … karena … aku butuh …"; Level 10: surat untuk kita 5 tahun lagi).
+Tempo minimal: 12 pertanyaan per level dengan jatah 6/hari = 2 hari/level, jadi ≥ 20 hari untuk tamat, ditambah gerbang kitten.
+
 ## Cara main
 1. Jawab pertanyaan kapan saja (mode async). Jawaban pasangan **tidak terlihat** sampai kalian berdua sudah menjawab.
 2. Tipe pertanyaan: `tebak` (jawab diri sendiri + tebak pasangan), `sepakat` (pilihan sama?), `ceritakan` (teks bebas).
@@ -46,7 +63,7 @@ Tes (semua tanpa dependensi): `for f in tests/*.js; do node $f; done`
 - **Bonus streak** (sekali per milestone): 3 hari +10 🐟, 7 hari +25, 14 hari +50, 30 hari +100 (`MILESTONES` di `streak.js`).
 
 ## Bank pertanyaan
-Tiap level punya bank 36 pertanyaan (`bank` di `questions.js`; 108 total untuk Level 1–3: 20 tebak, 8 sepakat, 8 cerita per level).
+Tiap level punya bank 36 pertanyaan (20 tebak, 8 sepakat, 8 cerita), total 360 untuk 10 level. Level 1–3 ada di `questions.js`, Level 4–10 di folder `levels/` (satu berkas per level).
 Tiap ronde ditarik 12: 8 tebak, 2 sepakat, 2 cerita (kuota di `ROUND`). Pertanyaan yang belum pernah muncul diutamakan, jadi
 ulang level dua kali masih dapat pertanyaan baru; kalau stok baru kurang, pertanyaan lama dipakai lagi.
 Menambah pertanyaan: tambahkan objek ke `bank` lalu jalankan `node tests/questions.js` (cek id/teks ganda, 4 pilihan unik, ukuran bank).
@@ -59,8 +76,8 @@ Tiap pasangan punya satu kitten (tab "Kitten"). Status turun seiring waktu nyata
 - Kitten tumbuh (Bayi → Anak → Remaja → Dewasa) lewat poin dari perawatan dan naik level.
 - **Satu kitten per pasangan**, dirawat berdua. Ia lahir tanpa nama; nama baru sah kalau kalian berdua sepakat
   (usulkan nama yang sama, atau tekan "Setuju" pada usulan pasangan). Ganti nama juga harus disepakati berdua.
-- **Gerbang tumbuh**: naik level butuh kitten cukup besar (`needStage` di `questions.js`): selesai Level 2 → masuk Level 3 butuh
-  tahap **Anak** (120 poin); selesai Level 3 (tamat MVP) butuh **Remaja** (400 poin); Dewasa 900 poin. Level baru terbuka otomatis begitu
+- **Gerbang tumbuh**: menyelesaikan level butuh kitten cukup besar (`needStage` di tiap level): Level 1 bebas; Level 2–4 butuh tahap
+  **Anak** (120 poin, jadi masuk Level 3 butuh Anak); Level 5–9 butuh **Remaja** (400 poin); Level 10 (tamat) butuh **Dewasa** (900 poin). Level baru terbuka otomatis begitu
   skor, misi berdua, dan tahap kitten terpenuhi, termasuk kalau kitten baru cukup besar setelah misi selesai.
 - **Keaktifan merawat**: tiap aksi perawatan yang berhasil memberi poin ke pemain yang melakukannya. Tab kitten menampilkan
   untuk kalian berdua: skala aktif 7 hari terakhir (Baru mulai 🌱 / Lumayan 🙂 / Rajin 💪 / Super rajin 🔥; 100 poin = bar penuh),

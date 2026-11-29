@@ -55,7 +55,7 @@ function applyState(next) {
   if (prev && next.level > prev.level) {
     const done = prev.levels[prev.level - 1];
     modal = next.finished
-      ? { emoji: '🏆', title: 'Kalian tamat!', text: `Semua level MVP sudah kalian lewati. Level berikutnya segera hadir!` }
+      ? { emoji: '🏆', title: 'Kalian tamat!', text: `Semua ${next.totalLevels} level sudah kalian lewati. Kalian benar-benar makin kenal 💞` }
       : { emoji: '🎉', title: `Naik ke Level ${next.level}!`, text: `Level "${done.title}" selesai. Kalian makin kenal nih 💞` };
     view = { name: 'main' };
   }
@@ -214,6 +214,13 @@ function renderWaiting() {
   document.getElementById('copy-link').onclick = () => copy(link, 'Link disalin ✔');
 }
 
+// Peta level bisa digeser menyamping; tampilkan level yang sedang dijalani di tengah.
+function centerMap() {
+  const map = app.querySelector('.map');
+  const now = map && (map.querySelector('.node.now') || map.querySelector('.node.done:last-child'));
+  if (now) map.scrollLeft = now.offsetLeft - map.clientWidth / 2 + now.clientWidth / 2;
+}
+
 function renderMain() {
   const s = state;
   const map = `<div class="map" role="list">${s.levels.map((l) => {
@@ -222,12 +229,17 @@ function renderMain() {
   }).join('')}</div>`;
 
   if (s.finished) {
+    const avg = s.history.length ? Math.round(s.history.reduce((t, h) => t + h.percent, 0) / s.history.length) : 0;
+    const rows = s.history.map((h) => {
+      const l = s.levels[h.level - 1];
+      return `<li><span>${l.emoji} Level ${h.level} · ${esc(l.title)}</span><b>${h.percent}%</b></li>`;
+    }).join('');
     app.innerHTML = `${topbar()}${tabs()}${streakBar()}${map}
-      <div class="card center"><div style="font-size:3rem">🏆</div><h2>Kalian tamat Level 1–${s.totalLevels}!</h2>
-      <p class="muted">Skor tiap level:</p>
-      ${s.history.map((h) => `<p>Level ${h.level}: <b>${h.percent}%</b> cocok</p>`).join('')}
-      <p class="muted small">Level 4 dan seterusnya (Karakter, Komunikasi, Nilai Hidup…) segera hadir.</p></div>${modalHtml()}`;
-    bindLogout(); bindTabs(); bindModal(); return;
+      <div class="card center"><div style="font-size:3rem">🏆</div><h2>Kalian tamat semua ${s.totalLevels} level!</h2>
+      <p>Rata-rata kecocokan kalian <b>${avg}%</b>. Dari selera sampai mimpi, kalian sudah saling kenal jauh lebih dalam 💞</p>
+      <ul class="final">${rows}</ul>
+      <p class="muted small" style="margin-top:12px">Mengenal pasangan itu nggak ada habisnya. Teruskan merawat kitten dan streak kalian 🐱🔥. Pertanyaan lanjutan setelah tamat belum tersedia.</p></div>${modalHtml()}`;
+    bindLogout(); bindTabs(); bindModal(); centerMap(); return;
   }
 
   const c = s.current;
@@ -271,7 +283,7 @@ function renderMain() {
       ${c.gate.required ? `<p class="small" style="margin:0">🐱 Syarat naik: kitten tahap <b>${esc(c.gate.stage)}</b> <span class="muted">(${Math.min(c.gate.xp, c.gate.needXp)}/${c.gate.needXp} poin)</span> ${c.gate.ok ? '✅' : ''}</p>` : ''}
     </div>
     <ul class="qlist" style="padding:0">${items}</ul>${extra}${talkHtml}${modalHtml()}`;
-  bindLogout(); bindTabs(); bindModal();
+  bindLogout(); bindTabs(); bindModal(); centerMap();
   app.querySelectorAll('[data-q]').forEach((b) => { b.onclick = () => { view = { name: 'question', id: b.dataset.q, step: 1, self: null, guess: null }; render(); }; });
   app.querySelectorAll('[data-tab]').forEach((b) => { b.onclick = () => { tab = b.dataset.tab; render(); }; });
   const m = document.getElementById('mission');

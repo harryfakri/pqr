@@ -6,8 +6,9 @@ const path = require('node:path');
 process.env.DATA_FILE = path.join(os.tmpdir(), `kmk-test-${process.pid}.json`);
 const { server, couples, config } = require('../server');
 const Streak = require('../streak');
+const Kitten = require('../kitten');
 assert.equal(config.dailyLimit, 6, 'jatah harian default = 6 pertanyaan baru');
-config.dailyLimit = 99; // alur panjang: jatah harian diuji terpisah di bawah
+config.dailyLimit = 1e6; // alur panjang: jatah harian diuji terpisah di bawah
 config.registerMax = 1e6; // tes membuat banyak akun dari satu IP; pembatas diuji di tests/accounts.js
 const { LEVELS } = require('../questions');
 
@@ -30,6 +31,7 @@ server.listen(0, async () => {
     const b = await joinAs(sa.code.toLowerCase(), 'Dimas');
     assert.equal((await call('/api/join', await user('Orang3'), { code: sa.code })).status, 409);
 
+    let heldCount = 0;
     for (const def of LEVELS) {
       sa = (await call('/api/state', a)).data;
       assert.equal(sa.level, def.id);
@@ -50,23 +52,36 @@ server.listen(0, async () => {
       await call('/api/mission', a, {});
       st = (await call('/api/state', a)).data;
       assert.equal(st.level, def.id, 'belum naik karena pasangan belum misi');
+      // Gerbang tumbuh: kalau kitten sudah cukup besar, level langsung terbuka; kalau belum, tertahan sampai poin cukup.
+      const gateXp = Kitten.STAGES[def.needStage].xp;
+      const held = couples[sa.code].kitten.xp < gateXp;
+      heldCount += held ? 1 : 0;
       await call('/api/mission', b, {});
-      if (def.needStage > 0) { // gerbang tumbuh: misi beres tapi kitten belum cukup besar -> tidak naik
-        st = (await call('/api/state', a)).data;
-        assert.equal(st.level, def.id, 'tertahan gerbang kitten');
+      st = (await call('/api/state', a)).data;
+      if (!held) {
+        assert.equal(st.level, def.id + 1, `level ${def.id}: gerbang kitten sudah terpenuhi -> langsung naik`);
+      } else {
+        assert.equal(st.level, def.id, `level ${def.id}: tertahan gerbang kitten`);
         assert.equal(st.current.gate.ok, false); assert.equal(st.current.gate.required, true);
         const k = couples[st.code].kitten;
-        k.xp = st.current.gate.needXp - 1;
+        k.xp = gateXp - 1;
         await call('/api/mission', a, {}); // kurang 1 poin -> tetap tertahan
         assert.equal((await call('/api/state', a)).data.level, def.id);
-        k.xp = st.current.gate.needXp; // gerbang terpenuhi
-        if (def.id === 2) await call('/api/mission', a, {});                 // dipicu ulang lewat misi
-        else assert.equal((await call('/api/kitten/act', a, { action: 'play' })).status, 200); // dipicu lewat merawat kitten
-        assert.equal((await call('/api/state', a)).data.level, def.id + 1, 'naik setelah kitten cukup besar');
+        k.xp = gateXp; // gerbang terpenuhi
+        if (def.id % 2 === 0) await call('/api/mission', a, {}); // dipicu ulang lewat centang misi
+        else { // dipicu lewat merawat kitten (poin tumbuh dari perawatan)
+          k.fun = 20; k.energy = 80; k.sleeping = false; k.sick = false;
+          assert.equal((await call('/api/kitten/act', a, { action: 'play' })).status, 200);
+        }
+        assert.equal((await call('/api/state', a)).data.level, def.id + 1, `level ${def.id}: naik setelah kitten cukup besar`);
       }
     }
+    assert.ok(heldCount >= 3, 'beberapa level harus benar-benar tertahan gerbang kitten (bukan lolos semua)');
     sa = (await call('/api/state', a)).data;
     assert.equal(sa.finished, true); assert.equal(sa.history.length, LEVELS.length);
+    assert.equal(sa.level, LEVELS.length + 1);
+    assert.ok(sa.streak && typeof sa.streak.current === 'number', 'pasangan yang sudah tamat tetap punya data streak');
+    assert.ok(sa.kitten && sa.coins >= 0);
 
     // ---- bank pertanyaan & ulang level ----
     const d = await create('P');
@@ -158,7 +173,7 @@ server.listen(0, async () => {
     // belum berpasangan: tidak ada streak
     const loner = await create('Z');
     assert.equal((await call('/api/state', loner)).data.streak, undefined);
-    config.dailyLimit = 99;
+    config.dailyLimit = 1e6;
 
     // ---- keaktifan merawat: tiap pemain melihat dirinya (me) dan pasangannya ----
     const actD = (await call('/api/state', d)).data.kitten.activity, actE = (await call('/api/state', e)).data.kitten.activity;
