@@ -16,10 +16,16 @@ Tes alur penuh (2 pemain, Level 1–3): `node tests/smoke.js`
 1. Jawab pertanyaan kapan saja (mode async). Jawaban pasangan **tidak terlihat** sampai kalian berdua sudah menjawab.
 2. Tipe pertanyaan: `tebak` (jawab diri sendiri + tebak pasangan), `sepakat` (pilihan sama?), `ceritakan` (teks bebas).
 3. Level selesai kalau semua pertanyaan terbuka, skor kecocokan ≥ 50%, dan keduanya mencentang **Misi Dunia Nyata**.
-4. Skor di bawah syarat → "Topik buat dibicarakan" lalu ulang level.
+4. Skor di bawah syarat → "Topik buat dibicarakan" lalu ulang level, pilih:
+   - **pertanyaan baru** (ditarik acak dari bank, mengutamakan yang belum pernah muncul), atau
+   - **pertanyaan yang sama** kalau merasa tadi belum tepat.
+
+## Bank pertanyaan
+Tiap level punya bank 18 pertanyaan (`bank` di `questions.js`). Tiap ronde ditarik 6: 4 tebak, 1 sepakat, 1 cerita
+(kuota di `ROUND`). Kalau stok yang belum pernah muncul kurang, pertanyaan lama dipakai lagi.
 
 ## Struktur
-- `questions.js` — bank pertanyaan & misi per level (tambah level di sini)
+- `questions.js` — bank pertanyaan & misi per level (tambah pertanyaan/level di sini)
 - `server.js` — API + static server, data di `data/couples.json`
 - `public/` — antarmuka (HTML/CSS/JS polos)
 

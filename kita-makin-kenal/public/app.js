@@ -157,7 +157,10 @@ function renderMain() {
   } else if (c.phase === 'retry') {
     extra = `<div class="card"><h3>🔁 Belum nyambung banget nih</h3>
       <p>Skor kalian ${c.percent}%, sedangkan syarat naik level ${s.passScore}%. Baca dulu "Topik buat dibicarakan" di bawah, ngobrol, lalu ulang level ini.</p>
-      <button class="btn" id="retry">Ulang level ini</button></div>`;
+      <button class="btn" id="retry">Ulang dengan pertanyaan baru 🎲</button>
+      <p class="muted small" style="margin:6px 0 12px">${c.freshEnough ? 'Semua pertanyaannya belum pernah muncul.' : 'Stok pertanyaan baru level ini menipis, sebagian bisa muncul lagi.'}</p>
+      <button class="btn ghost" id="retry-same">Ulang dengan pertanyaan yang sama 🔁</button>
+      <p class="muted small" style="margin-top:6px">Cocok kalau kalian merasa tadi masih salah paham atau belum tepat jawabnya.</p></div>`;
   }
 
   const talk = c.questions.filter((q) => q.status === 'revealed' && q.result.talk);
@@ -177,8 +180,10 @@ function renderMain() {
   app.querySelectorAll('[data-q]').forEach((b) => { b.onclick = () => { view = { name: 'question', id: b.dataset.q, step: 1, self: null, guess: null }; render(); }; });
   const m = document.getElementById('mission');
   if (m) m.onclick = async () => { m.disabled = true; try { applyState(await api('/api/mission', {})); render(); } catch (e) { toast(e.message); m.disabled = false; } };
-  const r = document.getElementById('retry');
-  if (r) r.onclick = async () => { try { applyState(await api('/api/retry', {})); render(); } catch (e) { toast(e.message); } };
+  for (const [id, same] of [['retry', false], ['retry-same', true]]) {
+    const r = document.getElementById(id);
+    if (r) r.onclick = async () => { try { applyState(await api('/api/retry', { same })); view = { name: 'main' }; render(); } catch (e) { toast(e.message); } };
+  }
 }
 
 function modalHtml() {

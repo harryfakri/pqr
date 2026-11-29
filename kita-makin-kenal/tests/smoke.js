@@ -24,7 +24,7 @@ server.listen(0, async () => {
     for (const def of LEVELS) {
       sa = (await call('/api/state', a)).data;
       assert.equal(sa.level, def.id);
-      for (const q of def.questions) {
+      for (const q of sa.current.questions) {
         const opt = q.options || [];
         const pa = q.type === 'ceritakan' ? { text: 'cerita A' } : { self: opt[0], guess: opt[1] };
         const pb = q.type === 'ceritakan' ? { text: 'cerita B' } : { self: opt[0], guess: opt[0] };
@@ -45,6 +45,44 @@ server.listen(0, async () => {
     }
     sa = (await call('/api/state', a)).data;
     assert.equal(sa.finished, true); assert.equal(sa.history.length, LEVELS.length);
+
+    // ---- bank pertanyaan & ulang level ----
+    const d = (await call('/api/create', null, { name: 'P' })).data.token;
+    const code2 = (await call('/api/state', d)).data.code;
+    const e = (await call('/api/join', null, { code: code2, name: 'Q' })).data.token;
+    const ids = async () => (await call('/api/state', d)).data.current.questions.map((q) => q.id);
+    const answerAllMismatch = async () => {
+      for (const q of (await call('/api/state', d)).data.current.questions) {
+        const o = q.options || [];
+        await call('/api/answer', d, { qid: q.id, self: o[0], guess: o[0], text: 'aaa' });
+        await call('/api/answer', e, { qid: q.id, self: o[1], guess: o[1], text: 'bbb' }); // sengaja beda semua
+      }
+    };
+    const types = (await call('/api/state', d)).data.current.questions.map((q) => q.type);
+    assert.deepEqual(types, ['tebak', 'tebak', 'tebak', 'tebak', 'sepakat', 'ceritakan']);
+    const round1 = await ids();
+    assert.equal(new Set(round1).size, 6);
+    await answerAllMismatch();
+    let s2 = (await call('/api/state', d)).data;
+    assert.equal(s2.current.phase, 'retry');
+    // ulang dengan pertanyaan yang sama -> id sama, jawaban kosong
+    await call('/api/retry', d, { same: true });
+    s2 = (await call('/api/state', d)).data;
+    assert.deepEqual(s2.current.questions.map((q) => q.id), round1);
+    assert.ok(s2.current.questions.every((q) => q.status === 'open'));
+    // ulang dengan pertanyaan baru -> tebak tidak boleh ada yang sama dengan ronde 1 (bank tebak 10, ronde 4)
+    await answerAllMismatch();
+    await call('/api/retry', d, { same: false });
+    const round2 = await ids();
+    assert.equal(round2.filter((id) => round1.includes(id) && id !== round1[4] && id !== round1[5]).length, 0, 'tebak harus baru');
+    // habiskan stok: tetap selalu 6 pertanyaan, jawaban lama bersih
+    for (let i = 0; i < 6; i++) {
+      await answerAllMismatch();
+      await call('/api/retry', d, { same: false });
+      const cur = (await call('/api/state', d)).data.current;
+      assert.equal(cur.questions.length, 6);
+      assert.ok(cur.questions.every((q) => q.status === 'open'), 'pertanyaan hasil tarik ulang harus bersih');
+    }
 
     // validasi input
     const c = (await call('/api/create', null, { name: 'C' })).data.token;

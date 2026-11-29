@@ -4,7 +4,7 @@ const http = require('node:http');
 const fs = require('node:fs');
 const path = require('node:path');
 const crypto = require('node:crypto');
-const { LEVELS, PASS_SCORE } = require('./questions');
+const { LEVELS, PASS_SCORE, ROUND } = require('./questions');
 
 const PORT = Number(process.env.PORT) || 3000;
 const DATA_FILE = process.env.DATA_FILE || path.join(__dirname, 'data', 'couples.json');
@@ -18,6 +18,7 @@ const tokenIndex = new Map(); // token -> { couple, player }
 function load() {
   try { couples = JSON.parse(fs.readFileSync(DATA_FILE, 'utf8')); } catch { couples = {}; }
   tokenIndex.clear();
+  for (const c of Object.values(couples)) { c.rounds ||= {}; c.seen ||= {}; }
   for (const c of Object.values(couples)) for (const p of c.players) tokenIndex.set(p.token, { couple: c, player: p });
 }
 function save() {
@@ -51,6 +52,42 @@ function auth(req) {
 }
 
 // ---------- logika game ----------
+function shuffle(arr) {
+  const a = arr.slice();
+  for (let i = a.length - 1; i > 0; i--) { const j = crypto.randomInt(i + 1); [a[i], a[j]] = [a[j], a[i]]; }
+  return a;
+}
+
+// Tarik pertanyaan baru dari bank level sesuai kuota ROUND.
+// Mengutamakan yang belum pernah muncul; kalau stok baru kurang, pertanyaan lama dipakai lagi.
+function drawRound(couple, def) {
+  const seen = new Set(couple.seen[def.id] || []);
+  const ids = [];
+  for (const [type, n] of Object.entries(ROUND)) {
+    const pool = def.bank.filter((q) => q.type === type);
+    const fresh = shuffle(pool.filter((q) => !seen.has(q.id)));
+    const old = shuffle(pool.filter((q) => seen.has(q.id)));
+    ids.push(...fresh.concat(old).slice(0, n).map((q) => q.id));
+  }
+  for (const id of ids) { seen.add(id); delete couple.answers[id]; }
+  couple.seen[def.id] = [...seen];
+  couple.rounds[def.id] = ids;
+  return ids;
+}
+
+// Pertanyaan aktif untuk level pasangan saat ini (ditarik saat pertama kali dibutuhkan).
+function roundQuestions(couple) {
+  const def = levelDef(couple.level);
+  if (!def) return null;
+  const ids = couple.rounds[def.id] || drawRound(couple, def);
+  return ids.map((id) => def.bank.find((q) => q.id === id));
+}
+
+// Apakah stok pertanyaan yang belum pernah muncul cukup untuk ronde berikutnya?
+function freshEnough(couple, def) {
+  const seen = new Set(couple.seen[def.id] || []);
+  return Object.entries(ROUND).every(([type, n]) => def.bank.filter((q) => q.type === type && !seen.has(q.id)).length >= n);
+}
 function evaluate(q, mine, theirs) {
   if (q.type === 'tebak') {
     const iRight = mine.guess === theirs.self;
@@ -82,7 +119,7 @@ function buildState(couple, me) {
 
   const def = levelDef(couple.level);
   let got = 0, possible = 0, revealedCount = 0;
-  const questions = def.questions.map((q) => {
+  const questions = roundQuestions(couple).map((q) => {
     const a = couple.answers[q.id] || {};
     const mine = a[me.id] || null;
     const theirs = a[partner.id] || null;
@@ -102,7 +139,7 @@ function buildState(couple, me) {
   const done = couple.missions[couple.level] || [];
   out.current = {
     id: def.id, title: def.title, emoji: def.emoji, desc: def.desc,
-    questions, revealedCount, percent,
+    questions, revealedCount, percent, freshEnough: freshEnough(couple, def),
     phase: !allRevealed ? 'questions' : percent < PASS_SCORE ? 'retry' : 'mission',
     mission: allRevealed && percent >= PASS_SCORE
       ? { text: def.mission, meDone: done.includes(me.id), partnerDone: done.includes(partner.id) }
@@ -116,7 +153,7 @@ const routes = {
   'POST /api/create'(req, body) {
     const name = cleanText(body.name, 24) || fail(400, 'Nama wajib diisi ya.');
     const p = newPlayer(name);
-    const couple = { code: newCode(), createdAt: Date.now(), level: 1, players: [p], answers: {}, missions: {}, history: [] };
+    const couple = { code: newCode(), createdAt: Date.now(), level: 1, players: [p], answers: {}, missions: {}, history: [], rounds: {}, seen: {} };
     couples[couple.code] = couple;
     tokenIndex.set(p.token, { couple, player: p });
     save();
@@ -139,8 +176,8 @@ const routes = {
   'POST /api/answer'(req, body) {
     const { couple, player } = auth(req);
     if (couple.players.length < 2) fail(400, 'Pasanganmu belum bergabung.');
-    const def = levelDef(couple.level) || fail(400, 'Semua level sudah selesai.');
-    const q = def.questions.find((x) => x.id === body.qid) || fail(400, 'Pertanyaan tidak ditemukan di level ini.');
+    if (!levelDef(couple.level)) fail(400, 'Semua level sudah selesai.');
+    const q = roundQuestions(couple).find((x) => x.id === body.qid) || fail(400, 'Pertanyaan tidak ditemukan di level ini.');
     const bucket = (couple.answers[q.id] ||= {});
     if (bucket[player.id]) fail(409, 'Kamu sudah menjawab pertanyaan ini.');
     let rec;
@@ -173,11 +210,14 @@ const routes = {
     save();
     return buildState(couple, player);
   },
-  'POST /api/retry'(req) {
+  'POST /api/retry'(req, body) {
     const { couple, player } = auth(req);
     const st = buildState(couple, player);
     if (!st.current || st.current.phase !== 'retry') fail(400, 'Level ini belum perlu diulang.');
-    for (const q of levelDef(couple.level).questions) delete couple.answers[q.id];
+    const def = levelDef(couple.level);
+    // body.same === true -> ulang dengan pertanyaan yang sama; selain itu tarik pertanyaan baru
+    if (body.same === true) for (const id of couple.rounds[def.id]) delete couple.answers[id];
+    else drawRound(couple, def);
     delete couple.missions[couple.level];
     save();
     return buildState(couple, player);
