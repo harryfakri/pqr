@@ -24,7 +24,7 @@ const tokenIndex = new Map(); // token -> { couple, player }
 function load() {
   try { couples = JSON.parse(fs.readFileSync(DATA_FILE, 'utf8')); } catch { couples = {}; }
   tokenIndex.clear();
-  for (const c of Object.values(couples)) { c.rounds ||= {}; c.seen ||= {}; c.rewarded ||= []; c.coins ??= START_COINS; c.kitten ||= Kitten.newKitten(); c.kitten.votes ||= {}; }
+  for (const c of Object.values(couples)) { c.rounds ||= {}; c.seen ||= {}; c.rewarded ||= []; c.coins ??= START_COINS; c.kitten ||= Kitten.newKitten(); c.kitten.votes ||= {}; c.kitten.contrib ||= {}; }
   for (const c of Object.values(couples)) for (const p of c.players) tokenIndex.set(p.token, { couple: c, player: p });
 }
 function save() {
@@ -125,6 +125,7 @@ function buildState(couple, me) {
   out.coins = couple.coins;
   out.kitten = Kitten.view(couple.kitten);
   const votes = couple.kitten.votes || {};
+  out.kitten.activity = Kitten.activity(couple.kitten, [{ id: me.id, name: me.name, me: true }, ...(partner ? [{ id: partner.id, name: partner.name }] : [])]);
   out.kitten.naming = { mine: votes[me.id] || null, partner: partner ? votes[partner.id] || null : null };
   if (!partner || finished) return out;
 

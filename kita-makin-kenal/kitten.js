@@ -18,10 +18,22 @@ const STAGES = [
   { name: 'Dewasa', xp: 900 },
 ];
 
+// Keaktifan merawat: tiap aksi perawatan yang berhasil menambah poin ke pemain yang melakukannya.
+// Skala dihitung dari poin 7 hari terakhir (bukan lomba, hanya cermin siapa yang sering turun tangan).
+const WEEK_TARGET = 100; // poin 7 hari = bar penuh
+const ACTIVITY_LEVELS = [
+  { min: 0, label: 'Baru mulai', emoji: '🌱' },
+  { min: 15, label: 'Lumayan', emoji: '🙂' },
+  { min: 40, label: 'Rajin', emoji: '💪' },
+  { min: 80, label: 'Super rajin', emoji: '🔥' },
+];
+const DAY_MS = 864e5;
+const dayKey = (ms) => new Date(ms).toISOString().slice(0, 10);
+
 const clamp = (v, lo = 0, hi = 100) => Math.max(lo, Math.min(hi, v));
 
 function newKitten(now = Date.now()) {
-  return { name: null, votes: {}, xp: 0, kenyang: 80, fun: 80, energy: 90, bladder: 10, health: 100, sleeping: false, sick: false, mess: false, t: now, log: [] };
+  return { name: null, votes: {}, contrib: {}, xp: 0, kenyang: 80, fun: 80, energy: 90, bladder: 10, health: 100, sleeping: false, sick: false, mess: false, t: now, log: [] };
 }
 
 function step(k, dt) {
@@ -52,6 +64,28 @@ function tick(k, now = Date.now()) {
   for (let i = 0; i < steps; i++) step(k, STEP_H);
   k.t = capped ? now : k.t + (steps * STEP_H * 36e5) / SPEED;
   return k;
+}
+
+function record(k, id, points, now) {
+  const c = ((k.contrib ||= {})[id] ||= { points: 0, actions: 0, last: null, daily: {} });
+  c.points += points; c.actions += 1; c.last = now;
+  const today = dayKey(now);
+  c.daily[today] = (c.daily[today] || 0) + points;
+  const oldest = dayKey(now - 30 * DAY_MS);
+  for (const d of Object.keys(c.daily)) if (d < oldest) delete c.daily[d]; // simpan 30 hari saja
+}
+
+// people: [{ id, name, me }] -> ringkasan keaktifan tiap orang (tanpa membocorkan id)
+function activity(k, people, now = Date.now()) {
+  const weekKeys = new Set(Array.from({ length: 7 }, (_, i) => dayKey(now - i * DAY_MS)));
+  const rows = people.map((p) => {
+    const c = (k.contrib || {})[p.id] || { points: 0, actions: 0, last: null, daily: {} };
+    const week = Object.entries(c.daily).reduce((sum, [d, v]) => sum + (weekKeys.has(d) ? v : 0), 0);
+    const level = [...ACTIVITY_LEVELS].reverse().find((l) => week >= l.min);
+    return { name: p.name, me: !!p.me, week, pct: Math.min(100, Math.round((week / WEEK_TARGET) * 100)), level: { label: level.label, emoji: level.emoji }, actions: c.actions, last: c.last, points: c.points };
+  });
+  const total = rows.reduce((s, r) => s + r.points, 0);
+  return rows.map(({ points, ...r }) => ({ ...r, share: total ? Math.round((points / total) * 100) : null }));
 }
 
 function stageOf(xp) {
@@ -104,6 +138,7 @@ function act(k, action, ctx) {
   const err = (error) => ({ error });
   const done = (msg, xp, coins = 0) => {
     k.xp += xp;
+    record(k, ctx.id, xp, ctx.now);
     k.log.push({ id: ctx.id, name: ctx.name, act: action, at: ctx.now });
     if (k.log.length > 30) k.log.splice(0, k.log.length - 30);
     return { msg, coins };
@@ -164,4 +199,4 @@ function act(k, action, ctx) {
   }
 }
 
-module.exports = { newKitten, tick, view, act, proposeName, stageOf, STAGES, FISH_COST, DOCTOR_COST };
+module.exports = { newKitten, tick, view, act, proposeName, activity, stageOf, STAGES, FISH_COST, DOCTOR_COST };

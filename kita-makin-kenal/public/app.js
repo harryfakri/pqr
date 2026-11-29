@@ -252,6 +252,7 @@ function renderKitten() {
       </div>
       <p class="muted small" style="margin-top:10px">Main di waktu yang berdekatan dengan pasanganmu (15 menit) dapat bonus kompak. Jawab pertanyaan untuk dapat 🐟.</p>
     </div>
+    ${activityCard(k)}
     ${k.log.length ? `<div class="card"><h3>Riwayat perawatan</h3><ul class="log">${k.log.map((l) => `<li><b>${esc(l.name)}</b> ${ACT_LABEL[l.act] || l.act} <span class="muted">· ${ago(l.at)}</span></li>`).join('')}</ul></div>` : ''}
     ${modalHtml()}`;
   bindLogout(); bindTabs(); bindModal();
@@ -289,6 +290,22 @@ function namingCard(k) {
       <input type="text" id="name-in" maxlength="16" placeholder="mis. Mochi, Bola Bulu, Cimol" value="${esc(n.mine || '')}" required aria-label="Usulan nama">
       <div class="row"><button class="btn" type="submit">${n.mine ? 'Ganti usulanku' : 'Usulkan nama'}</button>${k.named && !n.mine ? '<button class="btn ghost" type="button" id="name-cancel">Batal</button>' : ''}</div>
     </form></div>`;
+}
+
+function activityCard(k) {
+  const rows = k.activity.map((a) => `<div class="arow">
+      <div class="top"><b>${esc(a.name)}${a.me ? ' (kamu)' : ''}</b><span class="badge ${a.level.label === 'Baru mulai' ? '' : 'ok'}">${a.level.emoji} ${a.level.label}</span></div>
+      <div class="bar${a.me ? '' : ' alt'}" role="progressbar" aria-label="Keaktifan ${esc(a.name)} 7 hari" aria-valuenow="${a.pct}" aria-valuemin="0" aria-valuemax="100"><i style="width:${a.pct}%"></i></div>
+      <p class="muted small" style="margin:0">${a.week} poin minggu ini · ${a.actions} aksi total · ${a.last ? 'terakhir ' + ago(a.last) : 'belum pernah merawat'}</p>
+    </div>`).join('');
+  const [me, other] = [k.activity.find((a) => a.me), k.activity.find((a) => !a.me)];
+  const share = me && other && me.share !== null
+    ? `<div class="share" role="img" aria-label="Kontribusi ${esc(me.name)} ${me.share}%, ${esc(other.name)} ${other.share}%"><i style="width:${me.share}%"></i><i class="alt" style="width:${other.share}%"></i></div>
+       <p class="small" style="display:flex;justify-content:space-between;margin:4px 0 0"><span>${esc(me.name)} ${me.share}%</span><span>${esc(other.name)} ${other.share}%</span></p>`
+    : '<p class="muted small">Belum ada perawatan. Yuk mulai, kitten nungguin 🐾</p>';
+  return `<div class="card"><h3>Keaktifan merawat</h3>
+    <p class="muted small">Dihitung dari perawatan 7 hari terakhir. Bukan lomba, cuma cermin siapa yang sering turun tangan 🐾</p>
+    ${rows}<h4 style="margin:14px 0 6px">Kontribusi berdua (sejak awal)</h4>${share}</div>`;
 }
 
 function gateHint() {

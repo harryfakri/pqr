@@ -107,6 +107,14 @@ server.listen(0, async () => {
     assert.equal(r.data.kitten.log[0].name, 'P'); assert.equal(r.data.kitten.log[0].id, undefined);
     assert.equal((await call('/api/kitten/act', e, { action: 'feed', food: 'fish' })).status, 409, 'sudah kenyang');
     assert.equal((await call('/api/kitten/act', e, { action: 'terbang' })).status, 409);
+    // ---- keaktifan merawat: tiap pemain melihat dirinya (me) dan pasangannya ----
+    const actD = (await call('/api/state', d)).data.kitten.activity, actE = (await call('/api/state', e)).data.kitten.activity;
+    assert.deepEqual(actD.map((a) => [a.name, a.me]), [['P', true], ['Q', false]]);
+    assert.deepEqual(actE.map((a) => [a.name, a.me]), [['Q', true], ['P', false]]);
+    assert.equal(actD[0].actions, 1); assert.equal(actD[1].actions, 0);
+    assert.equal(actD[0].share, 100); assert.equal(actD[1].share, 0);
+    assert.equal(actD[0].id, undefined);
+
     // ---- nama harus disepakati berdua ----
     const nm = async (tok, body) => call('/api/kitten/name', tok, body);
     assert.equal((await nm(e, { name: '  ' })).status, 400);

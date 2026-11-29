@@ -35,6 +35,10 @@ Tiap pasangan punya satu kitten (tab "Kitten"). Status turun seiring waktu nyata
 - **Gerbang tumbuh**: naik level butuh kitten cukup besar (`needStage` di `questions.js`): selesai Level 2 → masuk Level 3 butuh
   tahap **Anak** (120 poin); selesai Level 3 (tamat MVP) butuh **Remaja** (400 poin); Dewasa 900 poin. Level baru terbuka otomatis begitu
   skor, misi berdua, dan tahap kitten terpenuhi, termasuk kalau kitten baru cukup besar setelah misi selesai.
+- **Keaktifan merawat**: tiap aksi perawatan yang berhasil memberi poin ke pemain yang melakukannya. Tab kitten menampilkan
+  untuk kalian berdua: skala aktif 7 hari terakhir (Baru mulai 🌱 / Lumayan 🙂 / Rajin 💪 / Super rajin 🔥; 100 poin = bar penuh),
+  jumlah aksi, kapan terakhir merawat, dan porsi kontribusi sejak awal. Aksi yang ditolak (mis. kitten masih kenyang) tidak dihitung.
+  Ambang ada di `ACTIVITY_LEVELS` dan `WEEK_TARGET` di `kitten.js`.
 - Kitten tidak pernah mati: kalau ditelantarkan ia jatuh sakit dan lemas, bisa dipulihkan di dokter.
 - Konstanta laju turun/biaya ada di `kitten.js`. `KITTEN_SPEED=60 node server.js` mempercepat waktu (1 menit = 1 jam) untuk demo.
 

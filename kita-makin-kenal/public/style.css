@@ -135,3 +135,12 @@ button { font: inherit; cursor: pointer; }
 .log { list-style: none; padding: 0; margin: 0; font-size: .9rem; }
 .log li { padding: 6px 0; border-bottom: 1px dashed var(--line); }
 .log li:last-child { border: 0; }
+
+/* keaktifan */
+.arow { margin-bottom: 12px; }
+.arow .top { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+.bar.alt > i { background: linear-gradient(90deg, #6c8cff, #62d1c1); }
+.share { display: flex; height: 12px; border-radius: 999px; overflow: hidden; background: var(--rose-soft); }
+.share i { display: block; height: 100%; background: linear-gradient(90deg, var(--rose), var(--gold)); }
+.share i.alt { background: linear-gradient(90deg, #6c8cff, #62d1c1); }
+h4 { font-size: .95rem; }

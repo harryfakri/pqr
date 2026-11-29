@@ -66,3 +66,33 @@ const ctx = (o = {}) => ({ coins: 20, id: 'a', name: 'Rani', now: 0, ...o });
   assert.equal(K.view(k).log[0].id, undefined);
 }
 console.log('TES KITTEN LULUS ✔');
+
+// 7. Keaktifan merawat per pemain
+{
+  const D = 864e5, t0 = Date.UTC(2026, 0, 10, 12);
+  const k = K.newKitten(t0); k.kenyang = 10;
+  const A = { id: 'a', name: 'Rani', me: true }, B = { id: 'b', name: 'Dimas' };
+  let act = K.activity(k, [A, B], t0);
+  assert.equal(act[0].level.label, 'Baru mulai'); assert.equal(act[0].share, null); assert.equal(act[0].last, null);
+  K.act(k, 'feed', ctx({ id: 'a', now: t0 }));                       // Rani: +2
+  k.fun = 20; K.act(k, 'play', ctx({ id: 'a', now: t0 + 1 }));       // Rani: +2
+  k.fun = 20; K.act(k, 'play', ctx({ id: 'b', now: t0 + 2 }));       // Dimas: main bareng +4
+  act = K.activity(k, [A, B], t0 + 3);
+  assert.equal(act[0].week, 4); assert.equal(act[1].week, 4); assert.equal(act[0].actions, 2); assert.equal(act[1].actions, 1);
+  assert.equal(act[0].share + act[1].share, 100); assert.equal(act[0].me, true);
+  assert.equal(act[0].id, undefined, 'id tidak bocor');
+  // poin lama (>7 hari) tidak dihitung di skala mingguan, tapi tetap di total kontribusi
+  const old = K.newKitten(t0); old.kenyang = 10;
+  K.act(old, 'feed', ctx({ id: 'a', now: t0 }));
+  const later = K.activity(old, [A, B], t0 + 8 * D);
+  assert.equal(later[0].week, 0); assert.equal(later[0].share, 100); assert.equal(later[0].level.label, 'Baru mulai');
+  // tingkat keaktifan naik sesuai poin mingguan
+  const busy = K.newKitten(t0);
+  busy.contrib = { a: { points: 90, actions: 40, last: t0, daily: { '2026-01-10': 90 } } };
+  assert.equal(K.activity(busy, [A], t0)[0].level.label, 'Super rajin');
+  assert.equal(K.activity(busy, [A], t0)[0].pct, 90);
+  // data lama tanpa contrib tidak error
+  const legacy = K.newKitten(t0); delete legacy.contrib;
+  assert.equal(K.activity(legacy, [A, B], t0).length, 2);
+  console.log('TES KEAKTIFAN LULUS ✔');
+}
