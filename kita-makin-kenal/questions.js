@@ -10,6 +10,7 @@ const PASS_SCORE = 50; // % skor sinkron minimal untuk naik level
 // (mengutamakan yang belum pernah muncul untuk pasangan tsb).
 // needStage: tahap kitten minimal (indeks STAGES di kitten.js) untuk menyelesaikan level tsb.
 // L2 -> 1 (Anak): masuk Level 3 butuh kitten minimal "Anak". L3 -> 2 (Remaja): syarat tamat MVP.
+// Ambang poin tiap tahap ada di STAGES (kitten.js).
 const ROUND = { tebak: 4, sepakat: 1, ceritakan: 1 };
 
 const LEVELS = [

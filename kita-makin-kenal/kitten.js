@@ -13,9 +13,9 @@ const PLAY_BONUS_MS = 15 * 60 * 1000; // main bareng pasangan dalam 15 menit = b
 
 const STAGES = [
   { name: 'Bayi', xp: 0 },
-  { name: 'Anak', xp: 60 },
-  { name: 'Remaja', xp: 180 },
-  { name: 'Dewasa', xp: 400 },
+  { name: 'Anak', xp: 120 },
+  { name: 'Remaja', xp: 400 },
+  { name: 'Dewasa', xp: 900 },
 ];
 
 const clamp = (v, lo = 0, hi = 100) => Math.max(lo, Math.min(hi, v));

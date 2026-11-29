@@ -60,7 +60,7 @@ const ctx = (o = {}) => ({ coins: 20, id: 'a', name: 'Rani', now: 0, ...o });
 }
 // 6. Tahap pertumbuhan & view tidak membocorkan id pemain
 {
-  assert.equal(K.stageOf(0).name, 'Bayi'); assert.equal(K.stageOf(60).name, 'Anak');
+  assert.equal(K.stageOf(0).name, 'Bayi'); assert.equal(K.stageOf(119).name, 'Bayi'); assert.equal(K.stageOf(120).name, 'Anak');
   assert.equal(K.stageOf(9999).name, 'Dewasa'); assert.equal(K.stageOf(9999).next, null);
   const k = K.newKitten(0); k.kenyang = 10; K.act(k, 'feed', ctx());
   assert.equal(K.view(k).log[0].id, undefined);

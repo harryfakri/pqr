@@ -10,7 +10,7 @@ const Kitten = require('./kitten');
 const START_COINS = 20;   // 🐟
 const REWARD_QUESTION = 5; // per pertanyaan yang terbuka (sekali per pertanyaan)
 const REWARD_LEVEL = 30;   // bonus naik level
-const XP_LEVEL = 50;
+const XP_LEVEL = 30;
 
 const PORT = Number(process.env.PORT) || 3000;
 const DATA_FILE = process.env.DATA_FILE || path.join(__dirname, 'data', 'couples.json');
