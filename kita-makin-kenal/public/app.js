@@ -10,6 +10,8 @@ let pollTimer = null;
 let modal = null;
 let tab = 'level'; // 'level' | 'kitten'
 let renaming = false; // formulir usul nama di tab kitten
+let authNotice = ''; // pesan di layar masuk (mis. sesi berakhir)
+let authMode = 'login'; // 'login' | 'register'
 
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
@@ -20,7 +22,7 @@ async function api(path, body) {
     body: body === undefined ? undefined : JSON.stringify(body),
   });
   const data = await res.json().catch(() => ({}));
-  if (res.status === 401 && token) { logout(); }
+  if (res.status === 401 && token) { authNotice = data.error || 'Sesi berakhir. Silakan masuk lagi.'; localLogout(); }
   if (!res.ok) throw new Error(data.error || 'Ada masalah, coba lagi ya.');
   return data;
 }
@@ -32,10 +34,17 @@ function toast(msg) {
 }
 
 function setToken(t) { token = t; try { localStorage.setItem(TOKEN_KEY, t); } catch {} }
-function logout() {
-  token = null; state = null; view = { name: 'home' }; clearInterval(pollTimer);
+// Hapus sesi di perangkat ini saja (dipakai juga saat server menolak token).
+function localLogout() {
+  token = null; state = null; view = { name: 'home' }; tab = 'level'; renaming = false; modal = null; clearInterval(pollTimer);
+  authMode = 'login'; // setelah keluar, yang paling mungkin dibutuhkan adalah masuk lagi
   try { localStorage.removeItem(TOKEN_KEY); } catch {}
   render();
+}
+// Keluar dari akun: matikan sesi di server (best effort), lalu bersihkan di perangkat. Game tetap tersimpan di akun.
+async function logout() {
+  try { await api('/api/logout', {}); } catch { /* sesi sudah mati / jaringan putus: tetap keluar lokal */ }
+  if (token) localLogout();
 }
 
 // ---------- sinkronisasi ----------
@@ -67,39 +76,87 @@ function startPolling() { clearInterval(pollTimer); pollTimer = setInterval(refr
 
 // ---------- tampilan ----------
 function render() {
-  if (!token || !state) return renderHome();
+  if (!token || !state) return renderAuth();
+  if (state.noRoom) return renderLobby();
   if (!state.partner) return renderWaiting();
   if (view.name === 'question' && !state.finished) return renderQuestion();
   if (tab === 'kitten') return renderKitten();
   renderMain();
 }
 
-function renderHome(error = '') {
-  const prefill = new URLSearchParams(location.search).get('kode') || '';
+const inviteCode = () => (new URLSearchParams(location.search).get('kode') || '').toUpperCase().slice(0, 6);
+
+async function enterGame(auth) {
+  setToken(auth.token);
+  state = await api('/api/state');
+  view = { name: 'main' };
+  startPolling();
+  render();
+}
+
+function renderAuth(error = '') {
+  const reg = authMode === 'register';
+  const notice = error || authNotice;
+  authNotice = '';
   app.innerHTML = `
     <div class="hero"><span class="logo">💞</span><h1>Kita Makin Kenal</h1>
       <p class="muted">Game santai buat berdua. Jawab, tebak, ketawa, lalu makin dekat.</p></div>
+    ${inviteCode() ? `<div class="verdict yes" style="margin-bottom:12px">💌 Pasanganmu mengundangmu! Masuk atau daftar dulu, kodenya terisi otomatis.</div>` : ''}
+    ${notice ? `<div class="error" role="alert">${esc(notice)}</div>` : ''}
+    <div class="tabs" role="tablist" style="margin-bottom:14px">
+      <button role="tab" type="button" aria-selected="${!reg}" data-mode="login">Masuk</button>
+      <button role="tab" type="button" aria-selected="${reg}" data-mode="register">Daftar</button>
+    </div>
+    <form class="card" id="f-auth" novalidate>
+      <h2>${reg ? 'Buat akun' : 'Masuk lagi'}</h2>
+      ${reg ? `<label for="a-name">Nama panggilan</label>
+      <input type="text" id="a-name" maxlength="24" autocomplete="nickname" placeholder="mis. Rani" required>` : ''}
+      <label for="a-email">Email</label>
+      <input type="email" id="a-email" maxlength="254" autocomplete="username" inputmode="email" placeholder="kamu@email.com" required>
+      <label for="a-pass">Kata sandi</label>
+      <input type="password" id="a-pass" maxlength="200" autocomplete="${reg ? 'new-password' : 'current-password'}" placeholder="${reg ? 'minimal 8 karakter' : 'kata sandimu'}" required>
+      <label class="check"><input type="checkbox" id="a-show"> Tampilkan kata sandi</label>
+      <button class="btn" type="submit" id="a-submit">${reg ? 'Daftar 💌' : 'Masuk 💕'}</button>
+      <p class="muted small" style="margin:12px 0 0">${reg ? 'Satu akun untuk satu orang. Pasanganmu mendaftar dengan akunnya sendiri; kalian dihubungkan lewat kode undangan.' : 'Game kalian tersimpan di akun, jadi bisa dilanjutkan dari HP atau browser mana pun.'}</p>
+    </form>`;
+  app.querySelectorAll('[data-mode]').forEach((b) => { b.onclick = () => { authMode = b.dataset.mode; renderAuth(); }; });
+  document.getElementById('a-show').onchange = (e) => { document.getElementById('a-pass').type = e.target.checked ? 'text' : 'password'; };
+  document.getElementById('f-auth').onsubmit = async (e) => {
+    e.preventDefault();
+    const btn = document.getElementById('a-submit');
+    const body = { email: document.getElementById('a-email').value, password: document.getElementById('a-pass').value };
+    if (reg) body.name = document.getElementById('a-name').value;
+    btn.disabled = true;
+    try { await enterGame(await api(reg ? '/api/register' : '/api/login', body)); }
+    catch (er) { renderAuth(er.message); }
+  };
+}
+
+function renderLobby(error = '') {
+  const code = inviteCode();
+  app.innerHTML = `
+    <div class="topbar"><div class="names">Hai, ${esc(state.account.name)} 👋</div><button class="link small" id="logout">Keluar</button></div>
+    <p class="muted small" style="margin-top:-6px">Masuk sebagai ${esc(state.account.email)}</p>
     ${error ? `<div class="error" role="alert">${esc(error)}</div>` : ''}
-    <form class="card" id="f-create">
-      <h2>Mulai ruang baru</h2>
-      <label for="c-name">Namamu</label>
-      <input type="text" id="c-name" maxlength="24" autocomplete="nickname" placeholder="mis. Rani" required>
-      <button class="btn" type="submit">Buat ruang berdua 💌</button>
-    </form>
-    <form class="card" id="f-join">
+    <div class="hero" style="padding:8px 0"><span class="logo">🐱</span><h2>Mulai bareng pasanganmu</h2></div>
+    <form class="card" id="f-join" ${code ? 'style="border-color:var(--rose)"' : ''}>
       <h2>Pasanganmu sudah bikin ruang?</h2>
       <label for="j-code">Kode undangan</label>
-      <input type="text" id="j-code" class="code-input" maxlength="6" autocomplete="off" placeholder="ABC123" value="${esc(prefill)}" required>
-      <label for="j-name">Namamu</label>
-      <input type="text" id="j-name" maxlength="24" autocomplete="nickname" placeholder="mis. Dimas" required>
-      <button class="btn ghost" type="submit">Gabung 💕</button>
-    </form>`;
-  const go = async (path, body) => {
-    try { const r = await api(path, body); setToken(r.token); state = await api('/api/state'); view = { name: 'main' }; startPolling(); render(); }
-    catch (e) { renderHome(e.message); }
+      <input type="text" id="j-code" class="code-input" maxlength="6" autocomplete="off" placeholder="ABC123" value="${esc(code)}" required>
+      <button class="btn" type="submit">Gabung 💕</button>
+    </form>
+    <div class="card center">
+      <h2>Belum ada yang bikin ruang?</h2>
+      <p class="muted small">Kamu yang mulai, nanti dapat kode untuk dikirim ke pasanganmu.</p>
+      <button class="btn ghost" id="create">Buat ruang berdua 💌</button>
+    </div>`;
+  bindLogout();
+  const done = async (path, body) => {
+    try { applyState(await api(path, body)); history.replaceState(null, '', location.pathname); view = { name: 'main' }; render(); }
+    catch (e) { renderLobby(e.message); }
   };
-  document.getElementById('f-create').onsubmit = (e) => { e.preventDefault(); go('/api/create', { name: document.getElementById('c-name').value }); };
-  document.getElementById('f-join').onsubmit = (e) => { e.preventDefault(); go('/api/join', { code: document.getElementById('j-code').value, name: document.getElementById('j-name').value }); };
+  document.getElementById('f-join').onsubmit = (e) => { e.preventDefault(); done('/api/join', { code: document.getElementById('j-code').value }); };
+  document.getElementById('create').onclick = () => done('/api/create', {});
 }
 
 function topbar() {
@@ -127,7 +184,10 @@ function streakBar() {
 function bindTabs() {
   app.querySelectorAll('[data-tab]').forEach((b) => { b.onclick = () => { tab = b.dataset.tab; view = { name: 'main' }; render(); }; });
 }
-function bindLogout() { const b = document.getElementById('logout'); if (b) b.onclick = () => { if (confirm('Keluar dari ruang ini? Kamu bisa masuk lagi lewat kode undangan, tapi di perangkat ini sesimu hilang.')) logout(); }; }
+function bindLogout() {
+  const b = document.getElementById('logout');
+  if (b) b.onclick = () => { if (confirm('Keluar dari akun? Game kalian tetap tersimpan. Masuk lagi dengan email dan kata sandimu untuk melanjutkan.')) logout(); };
+}
 
 function renderWaiting() {
   const link = `${location.origin}/?kode=${state.code}`;
@@ -141,9 +201,14 @@ function renderWaiting() {
         <button class="btn sm" id="copy-code">Salin kode</button>
         <button class="btn sm ghost" id="copy-link">Salin link</button>
       </div>
-      <p class="muted small" style="margin-top:14px">Halaman ini otomatis lanjut begitu pasanganmu bergabung.</p>
+      <p class="muted small" style="margin-top:14px">Halaman ini otomatis lanjut begitu pasanganmu bergabung. Boleh keluar dulu, ruang ini tetap menunggu.</p>
+      <button class="link small" id="leave">Batalkan ruang ini</button>
     </div>`;
   bindLogout();
+  document.getElementById('leave').onclick = async () => {
+    if (!confirm('Batalkan ruang ini? Kodenya tidak berlaku lagi dan kamu bisa membuat atau bergabung ke ruang lain.')) return;
+    try { applyState(await api('/api/leave', {})); render(); } catch (e) { toast(e.message); }
+  };
   const copy = async (txt, msg) => { try { await navigator.clipboard.writeText(txt); toast(msg); } catch { toast(txt); } };
   document.getElementById('copy-code').onclick = () => copy(state.code, 'Kode disalin ✔');
   document.getElementById('copy-link').onclick = () => copy(link, 'Link disalin ✔');
@@ -414,7 +479,7 @@ function renderQuestion() {
 // ---------- mulai ----------
 (async function init() {
   if (token) {
-    try { state = await api('/api/state'); view = { name: 'main' }; startPolling(); } catch { /* token tidak valid -> logout dipanggil di api() */ }
+    try { state = await api('/api/state'); view = { name: 'main' }; startPolling(); } catch { /* sesi tidak valid -> api() sudah keluar lokal dengan pesan */ }
   }
   render();
 })();

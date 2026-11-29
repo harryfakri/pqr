@@ -7,13 +7,21 @@ const crypto = require('node:crypto');
 const { LEVELS, PASS_SCORE, ROUND } = require('./questions');
 const Kitten = require('./kitten');
 const Streak = require('./streak');
+const Auth = require('./auth');
 
 const START_COINS = 20;   // 🐟
 const REWARD_QUESTION = 5; // per pertanyaan yang terbuka (sekali per pertanyaan)
 const REWARD_LEVEL = 30;   // bonus naik level
 const XP_LEVEL = 30;
 // Jatah pertanyaan BARU yang boleh dibuka pasangan per hari (dibuka = salah satu sudah menjawab). Bisa diubah lewat env / tes.
-const config = { dailyLimit: Number(process.env.DAILY_QUESTION_LIMIT) || 6 };
+const config = {
+  dailyLimit: Number(process.env.DAILY_QUESTION_LIMIT) || 6,
+  // Pembatas percobaan (per IP): login gagal per email, login gagal per IP, dan pendaftaran. Bisa diubah di tes.
+  loginFailMax: 5, loginWindowMs: 15 * 60 * 1000, loginIpMax: 30,
+  registerMax: 10, registerWindowMs: 60 * 60 * 1000,
+  sessionDays: 60, maxSessionsPerAccount: 10,
+};
+const limiter = new Auth.Limiter();
 
 const PORT = Number(process.env.PORT) || 3000;
 const DATA_FILE = process.env.DATA_FILE || path.join(__dirname, 'data', 'couples.json');
@@ -21,21 +29,39 @@ const PUBLIC_DIR = path.join(__dirname, 'public');
 const CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'; // tanpa 0/O/1/I agar mudah dibaca
 
 // ---------- penyimpanan ----------
-let couples = {}; // code -> couple
-const tokenIndex = new Map(); // token -> { couple, player }
+// Objek dimutasi di tempat (bukan diganti) supaya referensi yang diekspor ke tes tetap sah setelah load().
+const couples = {};   // kode ruang -> couple
+const accounts = {};  // id akun -> { id, email, name, pass, coupleCode, createdAt }
+const sessions = {};  // hash token -> { accountId, createdAt, lastSeen }
+const emailIndex = new Map(); // email -> id akun
+
+function replaceContents(target, source) {
+  for (const k of Object.keys(target)) delete target[k];
+  Object.assign(target, source);
+}
 
 function load() {
-  try { couples = JSON.parse(fs.readFileSync(DATA_FILE, 'utf8')); } catch { couples = {}; }
-  tokenIndex.clear();
+  let raw = {};
+  try { raw = JSON.parse(fs.readFileSync(DATA_FILE, 'utf8')); } catch { raw = {}; }
+  // Format v2: { version, couples, accounts, sessions }. Berkas lama (peta kode -> couple) tanpa akun tetap dibaca,
+  // tapi ruangnya tidak bisa dibuka lagi karena belum ada akun yang menautinya.
+  const v2 = raw.version === 2;
+  replaceContents(couples, v2 ? raw.couples || {} : raw);
+  replaceContents(accounts, v2 ? raw.accounts || {} : {});
+  replaceContents(sessions, v2 ? raw.sessions || {} : {});
+  emailIndex.clear();
+  for (const a of Object.values(accounts)) emailIndex.set(a.email, a.id);
+  const now = Date.now();
+  for (const [h, sess] of Object.entries(sessions)) if (!accounts[sess.accountId] || expired(sess, now)) delete sessions[h];
   for (const c of Object.values(couples)) { c.rounds ||= {}; c.seen ||= {}; c.rewarded ||= []; c.coins ??= START_COINS; c.kitten ||= Kitten.newKitten(); c.kitten.votes ||= {}; c.kitten.contrib ||= {}; c.opened ||= {}; c.days ||= {}; c.bestStreak ||= 0; c.streakRewards ||= []; }
-  for (const c of Object.values(couples)) for (const p of c.players) tokenIndex.set(p.token, { couple: c, player: p });
 }
 function save() {
   fs.mkdirSync(path.dirname(DATA_FILE), { recursive: true });
   const tmp = DATA_FILE + '.tmp';
-  fs.writeFileSync(tmp, JSON.stringify(couples));
+  fs.writeFileSync(tmp, JSON.stringify({ version: 2, couples, accounts, sessions }), { mode: 0o600 }); // berisi hash sandi
   fs.renameSync(tmp, DATA_FILE);
 }
+const expired = (sess, now = Date.now()) => now - sess.lastSeen > config.sessionDays * 864e5;
 
 // ---------- util ----------
 class HttpError extends Error { constructor(status, msg) { super(msg); this.status = status; } }
@@ -50,14 +76,52 @@ function newCode() {
     if (!couples[code]) return code;
   }
 }
-function newPlayer(name) {
-  return { id: crypto.randomUUID(), token: crypto.randomBytes(24).toString('hex'), name };
+function newPlayer(account) {
+  return { id: crypto.randomUUID(), accountId: account.id, name: account.name };
 }
+
+// ---------- akun & sesi ----------
+function clientIp(req) {
+  if (process.env.TRUST_PROXY === '1') return String(req.headers['x-forwarded-for'] || '').split(',')[0].trim() || req.socket.remoteAddress;
+  return req.socket.remoteAddress || 'unknown';
+}
+
+function createSession(account) {
+  const token = Auth.newSessionToken();
+  const now = Date.now();
+  sessions[Auth.hashToken(token)] = { accountId: account.id, createdAt: now, lastSeen: now };
+  // batasi jumlah sesi per akun: yang paling lama dibuang
+  const mine = Object.entries(sessions).filter(([, v]) => v.accountId === account.id).sort((x, y) => x[1].createdAt - y[1].createdAt);
+  for (const [h] of mine.slice(0, Math.max(0, mine.length - config.maxSessionsPerAccount))) delete sessions[h];
+  return token;
+}
+
+// Akun dari token sesi. Gagal = 401.
+function authAccount(req) {
+  const m = /^Bearer ([0-9a-f]{64})$/.exec(req.headers.authorization || '');
+  const h = m && Auth.hashToken(m[1]);
+  const sess = h && sessions[h];
+  const account = sess && accounts[sess.accountId];
+  if (!sess || !account || expired(sess)) {
+    if (sess) delete sessions[h];
+    fail(401, 'Sesi berakhir. Silakan masuk lagi.');
+  }
+  sess.lastSeen = Date.now(); // sesi bergulir; tersimpan saat ada penyimpanan berikutnya
+  return { account, hash: h };
+}
+function roomOf(account) {
+  const couple = account.coupleCode && couples[account.coupleCode];
+  if (account.coupleCode && !couple) account.coupleCode = null;
+  return couple || null;
+}
+const lobbyState = (account) => ({ noRoom: true, account: { name: account.name, email: account.email } });
+
+// Untuk route yang butuh ruang: kembalikan { account, couple, player }.
 function auth(req) {
-  const m = /^Bearer (.+)$/.exec(req.headers.authorization || '');
-  const hit = m && tokenIndex.get(m[1]);
-  if (!hit) fail(401, 'Sesi tidak valid. Silakan masuk lagi.');
-  return hit;
+  const { account } = authAccount(req);
+  const couple = roomOf(account) || fail(409, 'Kamu belum punya ruang. Buat ruang baru atau gabung dengan kode.');
+  const player = couple.players.find((p) => p.accountId === account.id) || fail(409, 'Data ruangmu tidak cocok. Hubungi admin.');
+  return { account, couple, player };
 }
 
 // ---------- logika game ----------
@@ -223,29 +287,86 @@ function tryAdvance(couple) {
 
 // ---------- endpoint ----------
 const routes = {
-  'POST /api/create'(req, body) {
+  'POST /api/register': async (req, body) => {
+    const ip = clientIp(req);
+    if (!limiter.check(`reg:${ip}`, config.registerMax, config.registerWindowMs)) fail(429, 'Terlalu banyak pendaftaran dari jaringan ini. Coba lagi nanti.');
+    const email = Auth.normalizeEmail(body.email);
+    if (!Auth.validEmail(email)) fail(400, 'Format email belum benar.');
+    const pwErr = Auth.passwordError(body.password);
+    if (pwErr) fail(400, pwErr);
     const name = cleanText(body.name, 24) || fail(400, 'Nama wajib diisi ya.');
-    const p = newPlayer(name);
+    if (emailIndex.has(email)) fail(409, 'Email ini sudah terdaftar. Coba masuk saja.');
+    limiter.record(`reg:${ip}`, config.registerWindowMs);
+    const pass = await Auth.hashPassword(body.password);
+    if (emailIndex.has(email)) fail(409, 'Email ini sudah terdaftar. Coba masuk saja.'); // cek ulang setelah await
+    const account = { id: crypto.randomUUID(), email, name, pass, coupleCode: null, createdAt: Date.now() };
+    accounts[account.id] = account;
+    emailIndex.set(email, account.id);
+    const token = createSession(account);
+    save();
+    return { token };
+  },
+  'POST /api/login': async (req, body) => {
+    const ip = clientIp(req);
+    const email = Auth.normalizeEmail(body.email);
+    const kEmail = `login:${ip}:${email}`, kIp = `loginip:${ip}`;
+    if (!limiter.check(kEmail, config.loginFailMax, config.loginWindowMs) || !limiter.check(kIp, config.loginIpMax, config.loginWindowMs)) {
+      fail(429, 'Terlalu banyak percobaan masuk. Coba lagi sekitar 15 menit lagi.');
+    }
+    const account = accounts[emailIndex.get(email)];
+    const ok = await Auth.verifyPassword(String(body.password ?? '').slice(0, Auth.PASSWORD_MAX), account ? account.pass : await Auth.dummyHash());
+    if (!account || !ok) {
+      limiter.record(kEmail, config.loginWindowMs);
+      limiter.record(kIp, config.loginWindowMs);
+      fail(401, 'Email atau kata sandi salah.');
+    }
+    limiter.clear(kEmail);
+    const token = createSession(account);
+    save();
+    return { token };
+  },
+  'POST /api/logout'(req) {
+    const { hash } = authAccount(req);
+    delete sessions[hash];
+    save();
+    return { ok: true };
+  },
+  'POST /api/create'(req) {
+    const { account } = authAccount(req);
+    if (roomOf(account)) fail(409, 'Kamu sudah punya ruang.');
+    const p = newPlayer(account);
     const couple = { code: newCode(), createdAt: Date.now(), level: 1, players: [p], answers: {}, missions: {}, history: [], rounds: {}, seen: {}, rewarded: [], coins: START_COINS, kitten: Kitten.newKitten(), opened: {}, days: {}, bestStreak: 0, streakRewards: [] };
     couples[couple.code] = couple;
-    tokenIndex.set(p.token, { couple, player: p });
+    account.coupleCode = couple.code;
     save();
-    return { token: p.token };
+    return buildState(couple, p);
   },
   'POST /api/join'(req, body) {
-    const name = cleanText(body.name, 24) || fail(400, 'Nama wajib diisi ya.');
+    const { account } = authAccount(req);
+    if (roomOf(account)) fail(409, 'Kamu sudah punya ruang.');
     const couple = couples[cleanText(body.code, 12).toUpperCase()] || fail(404, 'Kode tidak ditemukan. Cek lagi ya.');
     if (couple.players.length >= 2) fail(409, 'Ruang ini sudah berisi dua orang.');
-    const p = newPlayer(name);
+    const p = newPlayer(account);
     couple.players.push(p);
     couple.kitten.t = Date.now(); // kitten baru 'hidup' setelah berdua lengkap
-    tokenIndex.set(p.token, { couple, player: p });
+    account.coupleCode = couple.code;
     save();
-    return { token: p.token };
+    return buildState(couple, p);
+  },
+  'POST /api/leave'(req) {
+    const { account } = authAccount(req);
+    const couple = roomOf(account) || fail(409, 'Kamu belum punya ruang.');
+    if (couple.players.length > 1) fail(409, 'Ruang berdua tidak bisa ditinggalkan sepihak. Untuk sekarang, cukup keluar (logout) saja; game kalian tetap tersimpan.');
+    delete couples[couple.code];
+    account.coupleCode = null;
+    save();
+    return lobbyState(account);
   },
   'GET /api/state'(req) {
-    const { couple, player } = auth(req);
-    return buildState(couple, player);
+    const { account } = authAccount(req);
+    const couple = roomOf(account);
+    if (!couple) return lobbyState(account);
+    return buildState(couple, couple.players.find((p) => p.accountId === account.id));
   },
   'POST /api/answer'(req, body) {
     const { couple, player } = auth(req);
@@ -372,7 +493,7 @@ const server = http.createServer(async (req, res) => {
     if (pathname.startsWith('/api/')) {
       const handler = routes[`${req.method} ${pathname}`] || fail(404, 'Endpoint tidak ada.');
       const body = req.method === 'POST' ? await readBody(req) : {};
-      return sendJson(res, 200, handler(req, body));
+      return sendJson(res, 200, await handler(req, body));
     }
     if (req.method !== 'GET') fail(405, 'Metode tidak diizinkan.');
     serveStatic(req, res);
@@ -387,4 +508,4 @@ load();
 if (require.main === module) {
   server.listen(PORT, () => console.log(`Kita Makin Kenal jalan di http://localhost:${PORT}`));
 }
-module.exports = { server, couples, config }; // couples diekspor hanya untuk tes
+module.exports = { server, couples, accounts, sessions, config, limiter, load, save }; // diekspor hanya untuk tes

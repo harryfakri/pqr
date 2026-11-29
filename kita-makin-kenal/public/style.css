@@ -178,3 +178,12 @@ h4 { font-size: .95rem; }
 @keyframes kc-jump { 0%, 100% { transform: translateY(0) scale(1, 1); } 30% { transform: translateY(-26px) scale(.97, 1.04); } 55% { transform: translateY(0) scale(1.05, .94); } }
 @keyframes kc-wiggle { 0%, 100% { transform: rotate(0); } 25% { transform: rotate(-4deg); } 75% { transform: rotate(4deg); } }
 @media (prefers-reduced-motion: reduce) { .cat-art *, .cat-art { animation: none !important; } .kc-z { opacity: 1; } }
+
+/* formulir masuk */
+input[type=email], input[type=password] {
+  width: 100%; padding: 12px 14px; border-radius: 14px; border: 2px solid var(--line);
+  background: var(--bg); color: var(--ink); font: inherit; margin-bottom: 12px;
+}
+input[type=email]:focus, input[type=password]:focus { outline: none; border-color: var(--rose); }
+label.check { display: flex; align-items: center; gap: 8px; font-weight: 500; font-size: .9rem; margin-bottom: 14px; }
+label.check input { width: 18px; height: 18px; margin: 0; accent-color: var(--rose); }

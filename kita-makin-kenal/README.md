@@ -8,10 +8,24 @@ cd kita-makin-kenal
 node server.js          # butuh Node 18+, tanpa npm install
 # buka http://localhost:3000
 ```
-Buka di dua browser/HP: satu orang "Buat ruang", yang lain "Gabung" pakai kode 6 huruf.
+Buka di dua browser/HP: masing-masing **daftar akun** (email + kata sandi), lalu satu orang "Buat ruang berdua" dan yang lain "Gabung" pakai kode 6 huruf (atau link undangan `?kode=XXXXXX`).
 
 Tes (semua tanpa dependensi): `for f in tests/*.js; do node $f; done`
-— `smoke.js` alur 2 pemain via API, `kitten.js` logika kitten & keaktifan, `streak.js` streak, `cat.js` validitas SVG kucing, `questions.js` kualitas bank pertanyaan
+— `smoke.js` alur 2 pemain via API, `accounts.js` daftar/masuk/keluar/sesi/pembatas, `auth.js` hash & validasi, `kitten.js` logika kitten & keaktifan, `streak.js` streak, `cat.js` validitas SVG kucing, `questions.js` kualitas bank pertanyaan
+
+## Akun & login
+- Tiap orang punya **akun sendiri** (email + kata sandi, minimal 8 karakter). Kode undangan hanya dipakai **sekali** untuk
+  menghubungkan dua akun ke satu ruang; setelah itu masuk lagi cukup pakai email dan kata sandi, game langsung terbuka.
+- **Keluar (logout) aman**: game, kitten, dan streak tetap tersimpan di akun. Bisa login dari beberapa perangkat sekaligus.
+- Satu akun = satu ruang. "Batalkan ruang ini" hanya untuk ruang yang masih sendirian; ruang berdua belum bisa ditinggalkan sepihak
+  (fitur putus/bubarkan ruang belum ada).
+- Keamanan dasar: kata sandi di-hash `scrypt` (bawaan Node, per-akun salt), token sesi acak 256-bit dan **hanya hash-nya** yang disimpan,
+  sesi kedaluwarsa setelah 60 hari tak dipakai (maks. 10 sesi per akun), pesan galat login sama untuk "email salah"/"sandi salah",
+  pembatas percobaan (5 gagal per email per 15 menit; 10 pendaftaran per jam per IP), berkas data berizin `0600`.
+  Di belakang reverse proxy set `TRUST_PROXY=1` agar IP klien dibaca dari `X-Forwarded-For`.
+- **Belum ada**: reset kata sandi (butuh layanan email), verifikasi email, hapus akun, ganti nama/email/sandi.
+- Format data v2 (`couples`, `accounts`, `sessions`). Berkas lama dari versi tanpa akun masih terbaca, tetapi ruangnya tidak
+  bisa dibuka lagi karena belum ditautkan ke akun.
 
 ## Cara main
 1. Jawab pertanyaan kapan saja (mode async). Jawaban pasangan **tidak terlihat** sampai kalian berdua sudah menjawab.
@@ -62,6 +76,7 @@ Tiap pasangan punya satu kitten (tab "Kitten"). Status turun seiring waktu nyata
 - `questions.js` — bank pertanyaan & misi per level (tambah pertanyaan/level di sini)
 - `kitten.js` — logika kitten (murni fungsi, mudah dites)
 - `streak.js` — streak berdua & penanda hari (murni fungsi)
+- `auth.js` — hash kata sandi, validasi, token sesi, pembatas percobaan
 - `server.js` — API + static server, data di `data/couples.json`
 - `public/` — antarmuka (HTML/CSS/JS polos; `cat.js` = gambar kitten SVG)
 

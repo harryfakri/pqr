@@ -8,6 +8,7 @@ const { server, couples, config } = require('../server');
 const Streak = require('../streak');
 assert.equal(config.dailyLimit, 6, 'jatah harian default = 6 pertanyaan baru');
 config.dailyLimit = 99; // alur panjang: jatah harian diuji terpisah di bawah
+config.registerMax = 1e6; // tes membuat banyak akun dari satu IP; pembatas diuji di tests/accounts.js
 const { LEVELS } = require('../questions');
 
 server.listen(0, async () => {
@@ -16,13 +17,18 @@ server.listen(0, async () => {
     const r = await fetch(base + p, { method: body ? 'POST' : 'GET', headers: { 'Content-Type': 'application/json', ...(tok ? { Authorization: 'Bearer ' + tok } : {}) }, body: body ? JSON.stringify(body) : undefined });
     return { status: r.status, data: await r.json() };
   };
+  // Semua pemain sekarang punya akun: daftar dulu, baru buat/gabung ruang.
+  let seq = 0;
+  const user = async (name) => (await call('/api/register', null, { email: `u${++seq}@tes.id`, password: 'rahasia123', name })).data.token;
+  const create = async (name) => { const tok = await user(name); assert.equal((await call('/api/create', tok, {})).status, 200); return tok; };
+  const joinAs = async (code, name) => { const tok = await user(name); const r = await call('/api/join', tok, { code }); assert.equal(r.status, 200, r.data.error); return tok; };
   try {
-    const a = (await call('/api/create', null, { name: 'Rani' })).data.token;
+    const a = await create('Rani');
     let sa = (await call('/api/state', a)).data;
     assert.equal(sa.partner, null);
-    assert.equal((await call('/api/join', null, { code: 'ZZZZZZ', name: 'X' })).status, 404);
-    const b = (await call('/api/join', null, { code: sa.code.toLowerCase(), name: 'Dimas' })).data.token;
-    assert.equal((await call('/api/join', null, { code: sa.code, name: 'Orang3' })).status, 409);
+    assert.equal((await call('/api/join', await user('X'), { code: 'ZZZZZZ' })).status, 404);
+    const b = await joinAs(sa.code.toLowerCase(), 'Dimas');
+    assert.equal((await call('/api/join', await user('Orang3'), { code: sa.code })).status, 409);
 
     for (const def of LEVELS) {
       sa = (await call('/api/state', a)).data;
@@ -63,9 +69,9 @@ server.listen(0, async () => {
     assert.equal(sa.finished, true); assert.equal(sa.history.length, LEVELS.length);
 
     // ---- bank pertanyaan & ulang level ----
-    const d = (await call('/api/create', null, { name: 'P' })).data.token;
+    const d = await create('P');
     const code2 = (await call('/api/state', d)).data.code;
-    const e = (await call('/api/join', null, { code: code2, name: 'Q' })).data.token;
+    const e = await joinAs(code2, 'Q');
     const ids = async () => (await call('/api/state', d)).data.current.questions.map((q) => q.id);
     const answerAllMismatch = async () => {
       for (const q of (await call('/api/state', d)).data.current.questions) {
@@ -112,8 +118,8 @@ server.listen(0, async () => {
     assert.equal((await call('/api/kitten/act', e, { action: 'terbang' })).status, 409);
     // ---- jatah harian pertanyaan + streak ----
     config.dailyLimit = 6; // = default; ditulis eksplisit agar tes tidak bergantung env
-    const f1 = (await call('/api/create', null, { name: 'U' })).data.token;
-    const f2 = (await call('/api/join', null, { code: (await call('/api/state', f1)).data.code, name: 'V' })).data.token;
+    const f1 = await create('U');
+    const f2 = await joinAs((await call('/api/state', f1)).data.code, 'V');
     const fc = (await call('/api/state', f1)).data.code;
     const qs = (await call('/api/state', f1)).data.current.questions;
     const ans = (tok, q) => call('/api/answer', tok, { qid: q.id, self: q.options?.[0], guess: q.options?.[0], text: 'halo' });
@@ -150,7 +156,7 @@ server.listen(0, async () => {
     ds = (await call('/api/state', f1)).data;
     assert.equal(ds.streak.current, 1, 'bolos memutus streak (tersisa hari ini)'); assert.equal(ds.streak.best, 3, 'rekor tetap');
     // belum berpasangan: tidak ada streak
-    const loner = (await call('/api/create', null, { name: 'Z' })).data.token;
+    const loner = await create('Z');
     assert.equal((await call('/api/state', loner)).data.streak, undefined);
     config.dailyLimit = 99;
 
@@ -187,8 +193,8 @@ server.listen(0, async () => {
     assert.equal(n5.name, n4.name);
 
     // koin dari pertanyaan: pasangan baru, jawaban ke-2 membuka pertanyaan -> +5; ulang level tidak memberi lagi
-    const x = (await call('/api/create', null, { name: 'X' })).data.token;
-    const y = (await call('/api/join', null, { code: (await call('/api/state', x)).data.code, name: 'Y' })).data.token;
+    const x = await create('X');
+    const y = await joinAs((await call('/api/state', x)).data.code, 'Y');
     const c1 = (await call('/api/state', x)).data;
     const nq = c1.current.questions[0];
     await call('/api/answer', x, { qid: nq.id, self: nq.options[0], guess: nq.options[0] });
@@ -196,13 +202,13 @@ server.listen(0, async () => {
     const ra = await call('/api/answer', y, { qid: nq.id, self: nq.options[0], guess: nq.options[0] });
     assert.equal(ra.data.coins, c1.coins + 5); assert.match(ra.data.msg, /\+5/);
     // kitten tidak bisa diurus kalau belum berpasangan
-    const solo = (await call('/api/create', null, { name: 'Solo' })).data.token;
+    const solo = await create('Solo');
     assert.equal((await call('/api/kitten/act', solo, { action: 'play' })).status, 400);
 
     // validasi input
-    const c = (await call('/api/create', null, { name: 'C' })).data.token;
+    const c = await create('C');
     assert.equal((await call('/api/state', 'token-ngawur')).status, 401);
-    assert.equal((await call('/api/create', null, { name: '   ' })).status, 400);
+    assert.equal((await call('/api/register', null, { email: 'kosong@tes.id', password: 'rahasia123', name: '   ' })).status, 400);
     console.log('SEMUA TES LULUS ✔');
     server.close(); process.exit(0);
   } catch (e) { console.error(e); process.exit(1); }
