@@ -6,6 +6,7 @@ const path = require('node:path');
 process.env.DATA_FILE = path.join(os.tmpdir(), `kmk-test-${process.pid}.json`);
 const { server, couples, config } = require('../server');
 const Streak = require('../streak');
+assert.equal(config.dailyLimit, 6, 'jatah harian default = 6 pertanyaan baru');
 config.dailyLimit = 99; // alur panjang: jatah harian diuji terpisah di bawah
 const { LEVELS } = require('../questions');
 
@@ -74,9 +75,9 @@ server.listen(0, async () => {
       }
     };
     const types = (await call('/api/state', d)).data.current.questions.map((q) => q.type);
-    assert.deepEqual(types, ['tebak', 'tebak', 'tebak', 'tebak', 'sepakat', 'ceritakan']);
+    assert.deepEqual(types, [...Array(8).fill('tebak'), 'sepakat', 'sepakat', 'ceritakan', 'ceritakan'], '12 pertanyaan: 8 tebak, 2 sepakat, 2 cerita');
     const round1 = await ids();
-    assert.equal(new Set(round1).size, 6);
+    assert.equal(new Set(round1).size, 12);
     await answerAllMismatch();
     let s2 = (await call('/api/state', d)).data;
     assert.equal(s2.current.phase, 'retry');
@@ -89,13 +90,13 @@ server.listen(0, async () => {
     await answerAllMismatch();
     await call('/api/retry', d, { same: false });
     const round2 = await ids();
-    assert.equal(round2.filter((id) => round1.includes(id) && id !== round1[4] && id !== round1[5]).length, 0, 'tebak harus baru');
-    // habiskan stok: tetap selalu 6 pertanyaan, jawaban lama bersih
+    assert.equal(round2.slice(0, 8).filter((id) => round1.slice(0, 8).includes(id)).length, 0, 'delapan tebak harus baru semua');
+    // habiskan stok: tetap selalu 12 pertanyaan, jawaban lama bersih
     for (let i = 0; i < 6; i++) {
       await answerAllMismatch();
       await call('/api/retry', d, { same: false });
       const cur = (await call('/api/state', d)).data.current;
-      assert.equal(cur.questions.length, 6);
+      assert.equal(cur.questions.length, 12);
       assert.ok(cur.questions.every((q) => q.status === 'open'), 'pertanyaan hasil tarik ulang harus bersih');
     }
 
@@ -110,27 +111,27 @@ server.listen(0, async () => {
     assert.equal((await call('/api/kitten/act', e, { action: 'feed', food: 'fish' })).status, 409, 'sudah kenyang');
     assert.equal((await call('/api/kitten/act', e, { action: 'terbang' })).status, 409);
     // ---- jatah harian pertanyaan + streak ----
-    config.dailyLimit = 3;
+    config.dailyLimit = 6; // = default; ditulis eksplisit agar tes tidak bergantung env
     const f1 = (await call('/api/create', null, { name: 'U' })).data.token;
     const f2 = (await call('/api/join', null, { code: (await call('/api/state', f1)).data.code, name: 'V' })).data.token;
     const fc = (await call('/api/state', f1)).data.code;
     const qs = (await call('/api/state', f1)).data.current.questions;
     const ans = (tok, q) => call('/api/answer', tok, { qid: q.id, self: q.options?.[0], guess: q.options?.[0], text: 'halo' });
-    assert.deepEqual((await call('/api/state', f1)).data.daily, { limit: 3, used: 0, remaining: 3 });
-    for (let i = 0; i < 3; i++) assert.equal((await ans(f1, qs[i])).status, 200);
-    assert.equal((await ans(f1, qs[3])).status, 429, 'jatah pertanyaan baru habis');
-    assert.match((await ans(f1, qs[3])).data.error, /habis/);
+    assert.deepEqual((await call('/api/state', f1)).data.daily, { limit: 6, used: 0, remaining: 6 });
+    for (let i = 0; i < 6; i++) assert.equal((await ans(f1, qs[i])).status, 200);
+    assert.equal((await ans(f1, qs[6])).status, 429, 'jatah pertanyaan baru habis');
+    assert.match((await ans(f1, qs[6])).data.error, /habis/);
     let ds = (await call('/api/state', f1)).data;
     assert.equal(ds.daily.remaining, 0);
-    assert.equal(ds.current.questions[3].lockedToday, true); assert.equal(ds.current.questions[0].lockedToday, false);
+    assert.equal(ds.current.questions[6].lockedToday, true); assert.equal(ds.current.questions[0].lockedToday, false);
     // pasangan menjawab pertanyaan yang SUDAH dibuka tidak memakai jatah
     assert.equal((await ans(f2, qs[0])).status, 200);
     assert.equal((await ans(f2, qs[1])).status, 200);
-    assert.equal((await ans(f2, qs[3])).status, 429, 'pertanyaan baru tetap terkunci utk pasangan');
+    assert.equal((await ans(f2, qs[6])).status, 429, 'pertanyaan baru tetap terkunci utk pasangan');
     // ganti hari (geser tanggal 'dibuka' ke kemarin) -> jatah pulih
     for (const q of Object.keys(couples[fc].opened)) couples[fc].opened[q] = Streak.prevDay(Streak.dayKey(Date.now()));
-    assert.equal((await call('/api/state', f1)).data.daily.remaining, 3);
-    assert.equal((await ans(f1, qs[3])).status, 200);
+    assert.equal((await call('/api/state', f1)).data.daily.remaining, 6);
+    assert.equal((await ans(f1, qs[6])).status, 200);
     // streak: hari ini keduanya sudah hadir (menjawab) -> streak 1
     ds = (await call('/api/state', f1)).data;
     assert.equal(ds.streak.current, 1); assert.equal(ds.streak.todayDone, true); assert.equal(ds.streak.me, true); assert.equal(ds.streak.partner, true);

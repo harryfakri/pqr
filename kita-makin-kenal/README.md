@@ -11,7 +11,7 @@ node server.js          # butuh Node 18+, tanpa npm install
 Buka di dua browser/HP: satu orang "Buat ruang", yang lain "Gabung" pakai kode 6 huruf.
 
 Tes (semua tanpa dependensi): `for f in tests/*.js; do node $f; done`
-— `smoke.js` alur 2 pemain via API, `kitten.js` logika kitten & keaktifan, `streak.js` streak, `cat.js` validitas SVG kucing
+— `smoke.js` alur 2 pemain via API, `kitten.js` logika kitten & keaktifan, `streak.js` streak, `cat.js` validitas SVG kucing, `questions.js` kualitas bank pertanyaan
 
 ## Cara main
 1. Jawab pertanyaan kapan saja (mode async). Jawaban pasangan **tidak terlihat** sampai kalian berdua sudah menjawab.
@@ -22,9 +22,9 @@ Tes (semua tanpa dependensi): `for f in tests/*.js; do node $f; done`
    - **pertanyaan yang sama** kalau merasa tadi belum tepat.
 
 ## Batas harian & streak berdua
-- **Jatah harian**: pasangan boleh *membuka* maksimal 3 pertanyaan baru per hari (dibuka = salah satu sudah menjawab).
+- **Jatah harian**: pasangan boleh *membuka* maksimal 6 pertanyaan baru per hari (dibuka = salah satu sudah menjawab).
   Pasangan yang menjawab pertanyaan yang sudah dibuka tidak memakai jatah, jadi kalian selalu menjawab pertanyaan yang sama.
-  Pertanyaan yang belum terbuka tampil 🔒 sampai besok. Ubah dengan `DAILY_QUESTION_LIMIT=5 node server.js`.
+  Pertanyaan yang belum terbuka tampil 🔒 sampai besok. Satu level 12 pertanyaan = sekitar 2 hari. Ubah dengan `DAILY_QUESTION_LIMIT=8 node server.js`.
 - **Hari** mengikuti WIB (`TZ_OFFSET_MIN`, default 420).
 - **Streak**: satu hari dihitung kalau KEDUA pemain hadir (merawat kitten, menjawab pertanyaan, atau mencentang misi).
   Salah satu bolos sehari penuh = streak putus (rekor tetap tersimpan). Hari ini belum lengkap tidak langsung memutus streak,
@@ -32,8 +32,10 @@ Tes (semua tanpa dependensi): `for f in tests/*.js; do node $f; done`
 - **Bonus streak** (sekali per milestone): 3 hari +10 🐟, 7 hari +25, 14 hari +50, 30 hari +100 (`MILESTONES` di `streak.js`).
 
 ## Bank pertanyaan
-Tiap level punya bank 18 pertanyaan (`bank` di `questions.js`). Tiap ronde ditarik 6: 4 tebak, 1 sepakat, 1 cerita
-(kuota di `ROUND`). Kalau stok yang belum pernah muncul kurang, pertanyaan lama dipakai lagi.
+Tiap level punya bank 36 pertanyaan (`bank` di `questions.js`; 108 total untuk Level 1–3: 20 tebak, 8 sepakat, 8 cerita per level).
+Tiap ronde ditarik 12: 8 tebak, 2 sepakat, 2 cerita (kuota di `ROUND`). Pertanyaan yang belum pernah muncul diutamakan, jadi
+ulang level dua kali masih dapat pertanyaan baru; kalau stok baru kurang, pertanyaan lama dipakai lagi.
+Menambah pertanyaan: tambahkan objek ke `bank` lalu jalankan `node tests/questions.js` (cek id/teks ganda, 4 pilihan unik, ukuran bank).
 
 ## 🐱 Kitten bersama (ala Tamagotchi)
 Tiap pasangan punya satu kitten (tab "Kitten"). Status turun seiring waktu nyata: kenyang, senang, energi, kebelet, sehat.

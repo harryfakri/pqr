@@ -13,7 +13,7 @@ const REWARD_QUESTION = 5; // per pertanyaan yang terbuka (sekali per pertanyaan
 const REWARD_LEVEL = 30;   // bonus naik level
 const XP_LEVEL = 30;
 // Jatah pertanyaan BARU yang boleh dibuka pasangan per hari (dibuka = salah satu sudah menjawab). Bisa diubah lewat env / tes.
-const config = { dailyLimit: Number(process.env.DAILY_QUESTION_LIMIT) || 3 };
+const config = { dailyLimit: Number(process.env.DAILY_QUESTION_LIMIT) || 6 };
 
 const PORT = Number(process.env.PORT) || 3000;
 const DATA_FILE = process.env.DATA_FILE || path.join(__dirname, 'data', 'couples.json');
