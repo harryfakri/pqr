@@ -5,6 +5,12 @@ const fs = require('node:fs');
 const path = require('node:path');
 const crypto = require('node:crypto');
 const { LEVELS, PASS_SCORE, ROUND } = require('./questions');
+const Kitten = require('./kitten');
+
+const START_COINS = 20;   // 🐟
+const REWARD_QUESTION = 5; // per pertanyaan yang terbuka (sekali per pertanyaan)
+const REWARD_LEVEL = 30;   // bonus naik level
+const XP_LEVEL = 50;
 
 const PORT = Number(process.env.PORT) || 3000;
 const DATA_FILE = process.env.DATA_FILE || path.join(__dirname, 'data', 'couples.json');
@@ -18,7 +24,7 @@ const tokenIndex = new Map(); // token -> { couple, player }
 function load() {
   try { couples = JSON.parse(fs.readFileSync(DATA_FILE, 'utf8')); } catch { couples = {}; }
   tokenIndex.clear();
-  for (const c of Object.values(couples)) { c.rounds ||= {}; c.seen ||= {}; }
+  for (const c of Object.values(couples)) { c.rounds ||= {}; c.seen ||= {}; c.rewarded ||= []; c.coins ??= START_COINS; c.kitten ||= Kitten.newKitten(); }
   for (const c of Object.values(couples)) for (const p of c.players) tokenIndex.set(p.token, { couple: c, player: p });
 }
 function save() {
@@ -115,6 +121,9 @@ function buildState(couple, me) {
     history: couple.history,
     finished,
   };
+  Kitten.tick(couple.kitten);
+  out.coins = couple.coins;
+  out.kitten = Kitten.view(couple.kitten);
   if (!partner || finished) return out;
 
   const def = levelDef(couple.level);
@@ -153,7 +162,7 @@ const routes = {
   'POST /api/create'(req, body) {
     const name = cleanText(body.name, 24) || fail(400, 'Nama wajib diisi ya.');
     const p = newPlayer(name);
-    const couple = { code: newCode(), createdAt: Date.now(), level: 1, players: [p], answers: {}, missions: {}, history: [], rounds: {}, seen: {} };
+    const couple = { code: newCode(), createdAt: Date.now(), level: 1, players: [p], answers: {}, missions: {}, history: [], rounds: {}, seen: {}, rewarded: [], coins: START_COINS, kitten: Kitten.newKitten() };
     couples[couple.code] = couple;
     tokenIndex.set(p.token, { couple, player: p });
     save();
@@ -165,6 +174,7 @@ const routes = {
     if (couple.players.length >= 2) fail(409, 'Ruang ini sudah berisi dua orang.');
     const p = newPlayer(name);
     couple.players.push(p);
+    couple.kitten.t = Date.now(); // kitten baru 'hidup' setelah berdua lengkap
     tokenIndex.set(p.token, { couple, player: p });
     save();
     return { token: p.token };
@@ -194,8 +204,14 @@ const routes = {
       }
     }
     bucket[player.id] = rec;
+    let msg;
+    if (Object.keys(bucket).length === 2 && !couple.rewarded.includes(q.id)) { // pertanyaan baru terbuka berdua
+      couple.rewarded.push(q.id);
+      couple.coins += REWARD_QUESTION;
+      msg = `Pertanyaan terbuka! +${REWARD_QUESTION} 🐟 buat kitten`;
+    }
     save();
-    return buildState(couple, player);
+    return { ...buildState(couple, player), msg };
   },
   'POST /api/mission'(req) {
     const { couple, player } = auth(req);
@@ -206,7 +222,26 @@ const routes = {
     if (done.length === 2) { // keduanya sudah menjalankan misi -> naik level
       couple.history.push({ level: couple.level, percent: st.current.percent, at: Date.now() });
       couple.level += 1;
+      couple.coins += REWARD_LEVEL;
+      couple.kitten.xp += XP_LEVEL;
     }
+    save();
+    return buildState(couple, player);
+  },
+  'POST /api/kitten/act'(req, body) {
+    const { couple, player } = auth(req);
+    if (couple.players.length < 2) fail(400, 'Pasanganmu belum bergabung.');
+    const now = Date.now();
+    const k = Kitten.tick(couple.kitten, now);
+    const r = Kitten.act(k, String(body.action), { coins: couple.coins, id: player.id, name: player.name, now, food: body.food });
+    if (r.error) fail(409, r.error);
+    couple.coins += r.coins;
+    save();
+    return { ...buildState(couple, player), msg: r.msg };
+  },
+  'POST /api/kitten/name'(req, body) {
+    const { couple, player } = auth(req);
+    couple.kitten.name = cleanText(body.name, 16) || fail(400, 'Namanya jangan kosong ya.');
     save();
     return buildState(couple, player);
   },

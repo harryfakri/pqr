@@ -84,6 +84,31 @@ server.listen(0, async () => {
       assert.ok(cur.questions.every((q) => q.status === 'open'), 'pertanyaan hasil tarik ulang harus bersih');
     }
 
+    // ---- kitten lewat API ----
+    const k0 = (await call('/api/state', d)).data;
+    assert.equal(k0.kitten.name, 'Mochi'); assert.ok(k0.coins >= 20);
+    assert.equal(k0.kitten.log.length, 0);
+    const before = k0.coins;
+    let r = await call('/api/kitten/act', d, { action: 'feed', food: 'fish' });
+    assert.equal(r.status, 200); assert.equal(r.data.coins, before - 3);
+    assert.equal(r.data.kitten.log[0].name, 'P'); assert.equal(r.data.kitten.log[0].id, undefined);
+    assert.equal((await call('/api/kitten/act', e, { action: 'feed', food: 'fish' })).status, 409, 'sudah kenyang');
+    assert.equal((await call('/api/kitten/act', e, { action: 'terbang' })).status, 409);
+    assert.equal((await call('/api/kitten/name', e, { name: 'Bola Bulu' })).data.kitten.name, 'Bola Bulu');
+    assert.equal((await call('/api/kitten/name', e, { name: '  ' })).status, 400);
+    // koin dari pertanyaan: pasangan baru, jawaban ke-2 membuka pertanyaan -> +5; ulang level tidak memberi lagi
+    const x = (await call('/api/create', null, { name: 'X' })).data.token;
+    const y = (await call('/api/join', null, { code: (await call('/api/state', x)).data.code, name: 'Y' })).data.token;
+    const c1 = (await call('/api/state', x)).data;
+    const nq = c1.current.questions[0];
+    await call('/api/answer', x, { qid: nq.id, self: nq.options[0], guess: nq.options[0] });
+    assert.equal((await call('/api/state', x)).data.coins, c1.coins, 'belum terbuka -> belum ada hadiah');
+    const ra = await call('/api/answer', y, { qid: nq.id, self: nq.options[0], guess: nq.options[0] });
+    assert.equal(ra.data.coins, c1.coins + 5); assert.match(ra.data.msg, /\+5/);
+    // kitten tidak bisa diurus kalau belum berpasangan
+    const solo = (await call('/api/create', null, { name: 'Solo' })).data.token;
+    assert.equal((await call('/api/kitten/act', solo, { action: 'play' })).status, 400);
+
     // validasi input
     const c = (await call('/api/create', null, { name: 'C' })).data.token;
     assert.equal((await call('/api/state', 'token-ngawur')).status, 401);

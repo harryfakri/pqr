@@ -10,7 +10,7 @@ node server.js          # butuh Node 18+, tanpa npm install
 ```
 Buka di dua browser/HP: satu orang "Buat ruang", yang lain "Gabung" pakai kode 6 huruf.
 
-Tes alur penuh (2 pemain, Level 1–3): `node tests/smoke.js`
+Tes: `node tests/smoke.js` (alur 2 pemain via API) dan `node tests/kitten.js` (logika kitten)
 
 ## Cara main
 1. Jawab pertanyaan kapan saja (mode async). Jawaban pasangan **tidak terlihat** sampai kalian berdua sudah menjawab.
@@ -24,8 +24,18 @@ Tes alur penuh (2 pemain, Level 1–3): `node tests/smoke.js`
 Tiap level punya bank 18 pertanyaan (`bank` di `questions.js`). Tiap ronde ditarik 6: 4 tebak, 1 sepakat, 1 cerita
 (kuota di `ROUND`). Kalau stok yang belum pernah muncul kurang, pertanyaan lama dipakai lagi.
 
+## 🐱 Kitten bersama (ala Tamagotchi)
+Tiap pasangan punya satu kitten (tab "Kitten"). Status turun seiring waktu nyata: kenyang, senang, energi, kebelet, sehat.
+- Aksi: kasih makan (kibble gratis / ikan 3 🐟), main, tidur/bangun, toilet, bersihkan, dokter kalau sakit.
+- Main di waktu berdekatan dengan pasangan (15 menit) = bonus kompak.
+- 🐟 didapat dari pertanyaan yang terbuka (+5, sekali per pertanyaan) dan naik level (+30). Mulai dengan 20 🐟.
+- Kitten tumbuh (Bayi → Anak → Remaja → Dewasa) lewat poin dari perawatan dan naik level.
+- Kitten tidak pernah mati: kalau ditelantarkan ia jatuh sakit dan lemas, bisa dipulihkan di dokter.
+- Konstanta laju turun/biaya ada di `kitten.js`. `KITTEN_SPEED=60 node server.js` mempercepat waktu (1 menit = 1 jam) untuk demo.
+
 ## Struktur
 - `questions.js` — bank pertanyaan & misi per level (tambah pertanyaan/level di sini)
+- `kitten.js` — logika kitten (murni fungsi, mudah dites)
 - `server.js` — API + static server, data di `data/couples.json`
 - `public/` — antarmuka (HTML/CSS/JS polos)
 

@@ -8,6 +8,7 @@ let view = { name: 'home' }; // home | main | question
 let formDraft = null;   // isi form pertanyaan yang sedang dikerjakan
 let pollTimer = null;
 let modal = null;
+let tab = 'level'; // 'level' | 'kitten'
 
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
@@ -40,6 +41,7 @@ function logout() {
 function applyState(next) {
   const prev = state;
   state = next;
+  if (next.msg) toast(next.msg);
   if (prev && next.level > prev.level) {
     const done = prev.levels[prev.level - 1];
     modal = next.finished
@@ -65,8 +67,8 @@ function startPolling() { clearInterval(pollTimer); pollTimer = setInterval(refr
 function render() {
   if (!token || !state) return renderHome();
   if (!state.partner) return renderWaiting();
-  if (state.finished) return renderMain();
-  if (view.name === 'question') return renderQuestion();
+  if (view.name === 'question' && !state.finished) return renderQuestion();
+  if (tab === 'kitten') return renderKitten();
   renderMain();
 }
 
@@ -102,6 +104,14 @@ function topbar() {
   return `<div class="topbar"><div class="names">${esc(state.me.name)} <span class="heart">♥</span> ${esc(state.partner ? state.partner.name : '…')}</div>
     <button class="link small" id="logout">Keluar</button></div>`;
 }
+function tabs() {
+  const alert = state.kitten.mood !== 'senang' && state.kitten.mood !== 'tidur' ? ' <span class="dot" aria-label="perlu perhatian"></span>' : '';
+  return `<nav class="tabs" role="tablist"><button role="tab" aria-selected="${tab === 'level'}" data-tab="level">💞 Level</button>
+    <button role="tab" aria-selected="${tab === 'kitten'}" data-tab="kitten">🐱 ${esc(state.kitten.name)}${alert}</button></nav>`;
+}
+function bindTabs() {
+  app.querySelectorAll('[data-tab]').forEach((b) => { b.onclick = () => { tab = b.dataset.tab; view = { name: 'main' }; render(); }; });
+}
 function bindLogout() { const b = document.getElementById('logout'); if (b) b.onclick = () => { if (confirm('Keluar dari ruang ini? Kamu bisa masuk lagi lewat kode undangan, tapi di perangkat ini sesimu hilang.')) logout(); }; }
 
 function renderWaiting() {
@@ -132,12 +142,12 @@ function renderMain() {
   }).join('')}</div>`;
 
   if (s.finished) {
-    app.innerHTML = `${topbar()}${map}
+    app.innerHTML = `${topbar()}${tabs()}${map}
       <div class="card center"><div style="font-size:3rem">🏆</div><h2>Kalian tamat Level 1–${s.totalLevels}!</h2>
       <p class="muted">Skor tiap level:</p>
       ${s.history.map((h) => `<p>Level ${h.level}: <b>${h.percent}%</b> cocok</p>`).join('')}
       <p class="muted small">Level 4 dan seterusnya (Karakter, Komunikasi, Nilai Hidup…) segera hadir.</p></div>${modalHtml()}`;
-    bindLogout(); bindModal(); return;
+    bindLogout(); bindTabs(); bindModal(); return;
   }
 
   const c = s.current;
@@ -168,7 +178,7 @@ function renderMain() {
     <p class="muted small">Jawaban yang beda bukan salah, cuma peluang buat ngobrol.</p>
     <ul class="talk-list">${talk.map((q) => `<li>${esc(q.text)}</li>`).join('')}</ul></div>` : '';
 
-  app.innerHTML = `${topbar()}${map}
+  app.innerHTML = `${topbar()}${tabs()}${map}
     <div class="card">
       <div class="score"><div class="ring" style="--p:${c.percent}"><span>${c.percent}%</span></div>
         <div><h2>${c.emoji} ${esc(c.title)}</h2><p class="muted" style="margin:0">${esc(c.desc)}</p></div></div>
@@ -176,7 +186,7 @@ function renderMain() {
       <p class="muted small">${c.revealedCount} dari ${c.questions.length} pertanyaan terbuka · skor kecocokan minimal ${s.passScore}% buat naik</p>
     </div>
     <ul class="qlist" style="padding:0">${items}</ul>${extra}${talkHtml}${modalHtml()}`;
-  bindLogout(); bindModal();
+  bindLogout(); bindTabs(); bindModal();
   app.querySelectorAll('[data-q]').forEach((b) => { b.onclick = () => { view = { name: 'question', id: b.dataset.q, step: 1, self: null, guess: null }; render(); }; });
   const m = document.getElementById('mission');
   if (m) m.onclick = async () => { m.disabled = true; try { applyState(await api('/api/mission', {})); render(); } catch (e) { toast(e.message); m.disabled = false; } };
@@ -184,6 +194,68 @@ function renderMain() {
     const r = document.getElementById(id);
     if (r) r.onclick = async () => { try { applyState(await api('/api/retry', { same })); view = { name: 'main' }; render(); } catch (e) { toast(e.message); } };
   }
+}
+
+const ACT_LABEL = { feed: 'kasih makan', play: 'ajak main', sleep: 'menidurkan', wake: 'membangunkan', toilet: 'antar ke toilet', clean: 'bersihkan', doctor: 'bawa ke dokter' };
+const CAT = {
+  senang: ['😻', '💕'], tidur: ['🐱', '💤'], sakit: ['😿', '🤒'], kotor: ['🙀', '💩'],
+  toilet: ['🙀', '🚽'], lapar: ['😿', '🍽️'], ngantuk: ['😾', '🥱'], bosan: ['😾', '🎾'],
+};
+const SIZE = [4, 5, 6, 7]; // rem per tahap pertumbuhan
+function ago(ts) {
+  const m = Math.max(0, Math.round((Date.now() - ts) / 60000));
+  if (m < 1) return 'baru saja';
+  if (m < 60) return `${m} mnt lalu`;
+  const h = Math.round(m / 60);
+  return h < 24 ? `${h} jam lalu` : `${Math.round(h / 24)} hari lalu`;
+}
+
+function renderKitten() {
+  const k = state.kitten;
+  const [face, acc] = CAT[k.mood] || CAT.senang;
+  const bar = (label, icon, v, invert) => {
+    const low = invert ? v >= 70 : v <= 30;
+    return `<div class="stat${low ? ' low' : ''}"><span>${icon} ${label}</span><div class="bar" role="progressbar" aria-label="${label}" aria-valuenow="${v}" aria-valuemin="0" aria-valuemax="100"><i style="width:${v}%"></i></div><b>${v}</b></div>`;
+  };
+  const st = k.stats, sg = k.stage;
+  const xpPct = sg.next ? Math.round(((k.xp - sg.min) / (sg.next - sg.min)) * 100) : 100;
+  app.innerHTML = `${topbar()}${tabs()}
+    <div class="card center kitten-card">
+      <div class="cat-stage ${k.sleeping ? 'zz' : ''}"><div class="cat" style="font-size:${SIZE[sg.index]}rem" aria-hidden="true">${face}</div><div class="acc" aria-hidden="true">${acc}</div></div>
+      <h2>${esc(k.name)} <button class="link small" id="rename" aria-label="Ganti nama kitten">✏️</button></h2>
+      <p class="say">“${esc(k.say)}”</p>
+      <div class="badges"><span class="badge">${sg.name}</span><span class="badge ok">🐟 ${state.coins}</span>${k.sick ? '<span class="badge wait">Sakit</span>' : ''}${k.mess ? '<span class="badge wait">Kotor</span>' : ''}</div>
+      <div class="bar" style="margin-top:12px" title="Pertumbuhan"><i style="width:${xpPct}%"></i></div>
+      <p class="muted small">${sg.next ? `Tumbuh jadi tahap berikutnya: ${k.xp}/${sg.next} poin` : 'Sudah dewasa! 🎉'}</p>
+    </div>
+    <div class="card stats">
+      ${bar('Kenyang', '🍗', st.kenyang)}${bar('Senang', '🎾', st.fun)}${bar('Energi', '⚡', st.energy)}${bar('Kebelet', '🚽', st.bladder, true)}${bar('Sehat', '❤️', st.health)}
+    </div>
+    <div class="card"><h3>Urus berdua</h3>
+      <div class="acts">
+        <button class="act" data-a="feed" data-food="kibble">🍽️<span>Kibble<small>gratis</small></span></button>
+        <button class="act" data-a="feed" data-food="fish">🐟<span>Ikan enak<small>3 🐟</small></span></button>
+        <button class="act" data-a="play">🧶<span>Main</span></button>
+        <button class="act" data-a="${k.sleeping ? 'wake' : 'sleep'}">${k.sleeping ? '☀️' : '🌙'}<span>${k.sleeping ? 'Bangunkan' : 'Tidurkan'}</span></button>
+        <button class="act" data-a="toilet">🚽<span>Toilet</span></button>
+        <button class="act${k.mess ? ' need' : ''}" data-a="clean">🧹<span>Bersihkan</span></button>
+        <button class="act${k.sick ? ' need' : ''}" data-a="doctor">🏥<span>Dokter<small>~5 🐟</small></span></button>
+      </div>
+      <p class="muted small" style="margin-top:10px">Main di waktu yang berdekatan dengan pasanganmu (15 menit) dapat bonus kompak. Jawab pertanyaan untuk dapat 🐟.</p>
+    </div>
+    ${k.log.length ? `<div class="card"><h3>Riwayat perawatan</h3><ul class="log">${k.log.map((l) => `<li><b>${esc(l.name)}</b> ${ACT_LABEL[l.act] || l.act} <span class="muted">· ${ago(l.at)}</span></li>`).join('')}</ul></div>` : ''}
+    ${modalHtml()}`;
+  bindLogout(); bindTabs(); bindModal();
+  app.querySelectorAll('[data-a]').forEach((b) => {
+    b.onclick = async () => {
+      try { applyState(await api('/api/kitten/act', { action: b.dataset.a, food: b.dataset.food })); render(); }
+      catch (e) { toast(e.message); }
+    };
+  });
+  document.getElementById('rename').onclick = async () => {
+    const n = prompt('Nama kitten kalian?', k.name);
+    if (n && n.trim()) { try { applyState(await api('/api/kitten/name', { name: n })); render(); } catch (e) { toast(e.message); } }
+  };
 }
 
 function modalHtml() {
