@@ -1,0 +1,255 @@
+'use strict';
+const app = document.getElementById('app');
+const TOKEN_KEY = 'kmk_token';
+let token = null;
+try { token = localStorage.getItem(TOKEN_KEY); } catch {}
+let state = null;       // state terakhir dari server
+let view = { name: 'home' }; // home | main | question
+let formDraft = null;   // isi form pertanyaan yang sedang dikerjakan
+let pollTimer = null;
+let modal = null;
+
+const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+
+async function api(path, body) {
+  const res = await fetch(path, {
+    method: body === undefined ? 'GET' : 'POST',
+    headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: 'Bearer ' + token } : {}) },
+    body: body === undefined ? undefined : JSON.stringify(body),
+  });
+  const data = await res.json().catch(() => ({}));
+  if (res.status === 401 && token) { logout(); }
+  if (!res.ok) throw new Error(data.error || 'Ada masalah, coba lagi ya.');
+  return data;
+}
+
+function toast(msg) {
+  const t = document.getElementById('toast');
+  t.textContent = msg; t.classList.add('show');
+  clearTimeout(toast.t); toast.t = setTimeout(() => t.classList.remove('show'), 2200);
+}
+
+function setToken(t) { token = t; try { localStorage.setItem(TOKEN_KEY, t); } catch {} }
+function logout() {
+  token = null; state = null; view = { name: 'home' }; clearInterval(pollTimer);
+  try { localStorage.removeItem(TOKEN_KEY); } catch {}
+  render();
+}
+
+// ---------- sinkronisasi ----------
+function applyState(next) {
+  const prev = state;
+  state = next;
+  if (prev && next.level > prev.level) {
+    const done = prev.levels[prev.level - 1];
+    modal = next.finished
+      ? { emoji: '🏆', title: 'Kalian tamat!', text: `Semua level MVP sudah kalian lewati. Level berikutnya segera hadir!` }
+      : { emoji: '🎉', title: `Naik ke Level ${next.level}!`, text: `Level "${done.title}" selesai. Kalian makin kenal nih 💞` };
+    view = { name: 'main' };
+  }
+}
+async function refresh() {
+  try {
+    const next = await api('/api/state');
+    const changed = JSON.stringify(next) !== JSON.stringify(state);
+    if (changed) {
+      applyState(next);
+      // jangan merusak form yang sedang diisi
+      if (!(view.name === 'question' && view.editing)) render();
+    }
+  } catch { /* abaikan error jaringan sesaat */ }
+}
+function startPolling() { clearInterval(pollTimer); pollTimer = setInterval(refresh, 4000); }
+
+// ---------- tampilan ----------
+function render() {
+  if (!token || !state) return renderHome();
+  if (!state.partner) return renderWaiting();
+  if (state.finished) return renderMain();
+  if (view.name === 'question') return renderQuestion();
+  renderMain();
+}
+
+function renderHome(error = '') {
+  const prefill = new URLSearchParams(location.search).get('kode') || '';
+  app.innerHTML = `
+    <div class="hero"><span class="logo">💞</span><h1>Kita Makin Kenal</h1>
+      <p class="muted">Game santai buat berdua. Jawab, tebak, ketawa, lalu makin dekat.</p></div>
+    ${error ? `<div class="error" role="alert">${esc(error)}</div>` : ''}
+    <form class="card" id="f-create">
+      <h2>Mulai ruang baru</h2>
+      <label for="c-name">Namamu</label>
+      <input type="text" id="c-name" maxlength="24" autocomplete="nickname" placeholder="mis. Rani" required>
+      <button class="btn" type="submit">Buat ruang berdua 💌</button>
+    </form>
+    <form class="card" id="f-join">
+      <h2>Pasanganmu sudah bikin ruang?</h2>
+      <label for="j-code">Kode undangan</label>
+      <input type="text" id="j-code" class="code-input" maxlength="6" autocomplete="off" placeholder="ABC123" value="${esc(prefill)}" required>
+      <label for="j-name">Namamu</label>
+      <input type="text" id="j-name" maxlength="24" autocomplete="nickname" placeholder="mis. Dimas" required>
+      <button class="btn ghost" type="submit">Gabung 💕</button>
+    </form>`;
+  const go = async (path, body) => {
+    try { const r = await api(path, body); setToken(r.token); state = await api('/api/state'); view = { name: 'main' }; startPolling(); render(); }
+    catch (e) { renderHome(e.message); }
+  };
+  document.getElementById('f-create').onsubmit = (e) => { e.preventDefault(); go('/api/create', { name: document.getElementById('c-name').value }); };
+  document.getElementById('f-join').onsubmit = (e) => { e.preventDefault(); go('/api/join', { code: document.getElementById('j-code').value, name: document.getElementById('j-name').value }); };
+}
+
+function topbar() {
+  return `<div class="topbar"><div class="names">${esc(state.me.name)} <span class="heart">♥</span> ${esc(state.partner ? state.partner.name : '…')}</div>
+    <button class="link small" id="logout">Keluar</button></div>`;
+}
+function bindLogout() { const b = document.getElementById('logout'); if (b) b.onclick = () => { if (confirm('Keluar dari ruang ini? Kamu bisa masuk lagi lewat kode undangan, tapi di perangkat ini sesimu hilang.')) logout(); }; }
+
+function renderWaiting() {
+  const link = `${location.origin}/?kode=${state.code}`;
+  app.innerHTML = `${topbar()}
+    <div class="card center">
+      <div style="font-size:2.5rem">🕰️</div>
+      <h2>Tinggal nunggu doi nih</h2>
+      <p class="muted">Kirim kode ini ke pasanganmu, lalu minta dia pilih "Gabung".</p>
+      <div class="code-box" aria-label="Kode undangan">${esc(state.code)}</div>
+      <div class="row">
+        <button class="btn sm" id="copy-code">Salin kode</button>
+        <button class="btn sm ghost" id="copy-link">Salin link</button>
+      </div>
+      <p class="muted small" style="margin-top:14px">Halaman ini otomatis lanjut begitu pasanganmu bergabung.</p>
+    </div>`;
+  bindLogout();
+  const copy = async (txt, msg) => { try { await navigator.clipboard.writeText(txt); toast(msg); } catch { toast(txt); } };
+  document.getElementById('copy-code').onclick = () => copy(state.code, 'Kode disalin ✔');
+  document.getElementById('copy-link').onclick = () => copy(link, 'Link disalin ✔');
+}
+
+function renderMain() {
+  const s = state;
+  const map = `<div class="map" role="list">${s.levels.map((l) => {
+    const cls = s.finished || l.id < s.level ? 'done' : l.id === s.level ? 'now' : 'lock';
+    return `<div class="node ${cls}" role="listitem"><span class="e">${cls === 'lock' ? '🔒' : cls === 'done' ? '✅' : l.emoji}</span>Lv ${l.id}<br>${esc(l.title)}</div>`;
+  }).join('')}</div>`;
+
+  if (s.finished) {
+    app.innerHTML = `${topbar()}${map}
+      <div class="card center"><div style="font-size:3rem">🏆</div><h2>Kalian tamat Level 1–${s.totalLevels}!</h2>
+      <p class="muted">Skor tiap level:</p>
+      ${s.history.map((h) => `<p>Level ${h.level}: <b>${h.percent}%</b> cocok</p>`).join('')}
+      <p class="muted small">Level 4 dan seterusnya (Karakter, Komunikasi, Nilai Hidup…) segera hadir.</p></div>${modalHtml()}`;
+    bindLogout(); bindModal(); return;
+  }
+
+  const c = s.current;
+  const pct = Math.round((c.revealedCount / c.questions.length) * 100);
+  const items = c.questions.map((q, i) => {
+    const b = q.status === 'revealed' ? '<span class="badge ok">Terbuka</span>' : q.status === 'waiting' ? `<span class="badge wait">Nunggu ${esc(s.partner.name)}</span>` : q.partnerAnswered ? '<span class="badge">Giliranmu!</span>' : '<span class="badge">Belum</span>';
+    return `<button class="qitem" data-q="${q.id}"><span class="n">${i + 1}</span><span class="t">${esc(q.text)}</span>${b}</button>`;
+  }).join('');
+
+  let extra = '';
+  if (c.phase === 'mission') {
+    const m = c.mission;
+    extra = `<div class="card"><h3>🎯 Misi Dunia Nyata</h3><p>${esc(m.text)}</p>
+      ${m.meDone ? `<p class="muted">Kamu sudah centang. ${m.partnerDone ? '' : `Nunggu ${esc(s.partner.name)} juga ya…`}</p>`
+        : `<button class="btn" id="mission">Sudah kami lakukan 💞</button>`}
+      <p class="muted small" style="margin-top:8px">Level berikutnya terbuka kalau kalian berdua sudah melakukan misi ini.</p></div>`;
+  } else if (c.phase === 'retry') {
+    extra = `<div class="card"><h3>🔁 Belum nyambung banget nih</h3>
+      <p>Skor kalian ${c.percent}%, sedangkan syarat naik level ${s.passScore}%. Baca dulu "Topik buat dibicarakan" di bawah, ngobrol, lalu ulang level ini.</p>
+      <button class="btn" id="retry">Ulang level ini</button></div>`;
+  }
+
+  const talk = c.questions.filter((q) => q.status === 'revealed' && q.result.talk);
+  const talkHtml = talk.length ? `<div class="card"><h3>💬 Topik buat dibicarakan</h3>
+    <p class="muted small">Jawaban yang beda bukan salah, cuma peluang buat ngobrol.</p>
+    <ul class="talk-list">${talk.map((q) => `<li>${esc(q.text)}</li>`).join('')}</ul></div>` : '';
+
+  app.innerHTML = `${topbar()}${map}
+    <div class="card">
+      <div class="score"><div class="ring" style="--p:${c.percent}"><span>${c.percent}%</span></div>
+        <div><h2>${c.emoji} ${esc(c.title)}</h2><p class="muted" style="margin:0">${esc(c.desc)}</p></div></div>
+      <div class="bar" role="progressbar" aria-valuenow="${pct}" aria-valuemin="0" aria-valuemax="100"><i style="width:${pct}%"></i></div>
+      <p class="muted small">${c.revealedCount} dari ${c.questions.length} pertanyaan terbuka · skor kecocokan minimal ${s.passScore}% buat naik</p>
+    </div>
+    <ul class="qlist" style="padding:0">${items}</ul>${extra}${talkHtml}${modalHtml()}`;
+  bindLogout(); bindModal();
+  app.querySelectorAll('[data-q]').forEach((b) => { b.onclick = () => { view = { name: 'question', id: b.dataset.q, step: 1, self: null, guess: null }; render(); }; });
+  const m = document.getElementById('mission');
+  if (m) m.onclick = async () => { m.disabled = true; try { applyState(await api('/api/mission', {})); render(); } catch (e) { toast(e.message); m.disabled = false; } };
+  const r = document.getElementById('retry');
+  if (r) r.onclick = async () => { try { applyState(await api('/api/retry', {})); render(); } catch (e) { toast(e.message); } };
+}
+
+function modalHtml() {
+  return modal ? `<div class="modal" role="dialog" aria-modal="true"><div class="card"><div class="big">${modal.emoji}</div><h2>${esc(modal.title)}</h2><p>${esc(modal.text)}</p><button class="btn" id="modal-ok">Lanjut</button></div></div>` : '';
+}
+function bindModal() { const b = document.getElementById('modal-ok'); if (b) b.onclick = () => { modal = null; render(); }; }
+
+function renderQuestion() {
+  const q = state.current.questions.find((x) => x.id === view.id);
+  if (!q) { view = { name: 'main' }; return render(); }
+  const partner = esc(state.partner.name);
+  const back = `<button class="link" id="back">← Kembali</button>`;
+  const idx = state.current.questions.indexOf(q) + 1;
+  const head = `<p class="step">Pertanyaan ${idx} dari ${state.current.questions.length}</p><p class="qtext">${esc(q.text)}</p>`;
+
+  // sudah dijawab: tampilkan hasil / status menunggu
+  if (q.status !== 'open') {
+    view.editing = false;
+    let body = '';
+    if (q.status === 'waiting') {
+      body = `<div class="card center"><div style="font-size:2rem">⏳</div><p>Jawabanmu sudah tersimpan. Nunggu <b>${partner}</b> menjawab, nanti kebuka bareng ya.</p>
+        ${q.type === 'ceritakan' ? '' : `<p class="muted small">Jawabanmu: ${esc(q.mine.self)}${q.mine.guess ? ` · Tebakanmu: ${esc(q.mine.guess)}` : ''}</p>`}</div>`;
+    } else if (q.type === 'ceritakan') {
+      body = `<div class="cmp" style="grid-template-columns:1fr"><div><b>${esc(state.me.name)}</b><div class="story">${esc(q.mine.text)}</div></div>
+        <div><b>${partner}</b><div class="story">${esc(q.theirs.text)}</div></div></div>
+        <div class="verdict yes">Baca pelan-pelan, lalu bilang satu hal yang bikin kamu terkesan 💬</div>`;
+    } else if (q.type === 'tebak') {
+      body = `<div class="cmp"><div><b>${esc(state.me.name)} jawab</b>${esc(q.mine.self)}</div><div><b>${partner} menebak</b>${esc(q.theirs.guess)}</div>
+        <div><b>${partner} jawab</b>${esc(q.theirs.self)}</div><div><b>${esc(state.me.name)} menebak</b>${esc(q.mine.guess)}</div></div>
+        <div class="verdict ${q.result.talk ? 'talk' : 'yes'}">${q.result.got === 2 ? 'Dua-duanya benar! Kalian memang jodoh 🎯' : q.result.got === 1 ? 'Satu benar, satu meleset. Lumayan! 😄' : 'Dua-duanya meleset. Seru nih buat ngobrol 😅'}</div>`;
+    } else {
+      body = `<div class="cmp"><div><b>${esc(state.me.name)}</b>${esc(q.mine.self)}</div><div><b>${partner}</b>${esc(q.theirs.self)}</div></div>
+        <div class="verdict ${q.result.match ? 'yes' : 'talk'}">${q.result.match ? 'Sepakat! Satu frekuensi 💞' : 'Beda pilihan. Coba ceritakan alasan masing-masing 💬'}</div>`;
+    }
+    app.innerHTML = `${back}${head}${body}`;
+    document.getElementById('back').onclick = () => { view = { name: 'main' }; render(); };
+    return;
+  }
+
+  // belum dijawab: form
+  view.editing = true;
+  const submit = async (payload) => {
+    try { applyState(await api('/api/answer', { qid: q.id, ...payload })); view.editing = false; toast('Tersimpan ✔'); render(); }
+    catch (e) { toast(e.message); }
+  };
+  if (q.type === 'ceritakan') {
+    app.innerHTML = `${back}${head}<p class="muted small">Jawabanmu baru dibaca ${partner} setelah ${partner} juga menulis.</p>
+      <textarea id="story" maxlength="600" placeholder="Tulis dengan jujur ya…">${esc(view.text || '')}</textarea>
+      <button class="btn" id="send">Kirim cerita 💌</button>`;
+    document.getElementById('story').oninput = (e) => { view.text = e.target.value; };
+    document.getElementById('send').onclick = () => submit({ text: view.text || '' });
+  } else {
+    const isGuess = q.type === 'tebak' && view.step === 2;
+    const pick = isGuess ? view.guess : view.self;
+    const label = isGuess ? `Langkah 2: tebak, <b>${partner}</b> bakal jawab apa?` : q.type === 'tebak' ? 'Langkah 1: jawab tentang dirimu' : 'Pilih jawabanmu';
+    app.innerHTML = `${back}${head}<p class="muted">${label}</p>
+      <div class="opts">${q.options.map((o) => `<button class="opt" aria-pressed="${pick === o}" data-o="${esc(o)}">${esc(o)}</button>`).join('')}</div>
+      <button class="btn" id="next" ${pick ? '' : 'disabled'}>${q.type === 'tebak' && !isGuess ? 'Lanjut: tebak pasangan →' : 'Kunci jawaban 🔒'}</button>`;
+    app.querySelectorAll('.opt').forEach((b) => { b.onclick = () => { if (isGuess) view.guess = b.dataset.o; else view.self = b.dataset.o; renderQuestion(); }; });
+    document.getElementById('next').onclick = () => {
+      if (q.type === 'tebak' && !isGuess) { view.step = 2; renderQuestion(); }
+      else submit(q.type === 'tebak' ? { self: view.self, guess: view.guess } : { self: view.self });
+    };
+  }
+  document.getElementById('back').onclick = () => { view = { name: 'main' }; render(); };
+}
+
+// ---------- mulai ----------
+(async function init() {
+  if (token) {
+    try { state = await api('/api/state'); view = { name: 'main' }; startPolling(); } catch { /* token tidak valid -> logout dipanggil di api() */ }
+  }
+  render();
+})();

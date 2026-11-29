@@ -1,0 +1,240 @@
+'use strict';
+// Server tanpa dependensi (Node 18+). Penyimpanan: file JSON. Cukup untuk MVP / demo.
+const http = require('node:http');
+const fs = require('node:fs');
+const path = require('node:path');
+const crypto = require('node:crypto');
+const { LEVELS, PASS_SCORE } = require('./questions');
+
+const PORT = Number(process.env.PORT) || 3000;
+const DATA_FILE = process.env.DATA_FILE || path.join(__dirname, 'data', 'couples.json');
+const PUBLIC_DIR = path.join(__dirname, 'public');
+const CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'; // tanpa 0/O/1/I agar mudah dibaca
+
+// ---------- penyimpanan ----------
+let couples = {}; // code -> couple
+const tokenIndex = new Map(); // token -> { couple, player }
+
+function load() {
+  try { couples = JSON.parse(fs.readFileSync(DATA_FILE, 'utf8')); } catch { couples = {}; }
+  tokenIndex.clear();
+  for (const c of Object.values(couples)) for (const p of c.players) tokenIndex.set(p.token, { couple: c, player: p });
+}
+function save() {
+  fs.mkdirSync(path.dirname(DATA_FILE), { recursive: true });
+  const tmp = DATA_FILE + '.tmp';
+  fs.writeFileSync(tmp, JSON.stringify(couples));
+  fs.renameSync(tmp, DATA_FILE);
+}
+
+// ---------- util ----------
+class HttpError extends Error { constructor(status, msg) { super(msg); this.status = status; } }
+const fail = (status, msg) => { throw new HttpError(status, msg); };
+const cleanText = (s, max) => String(s ?? '').replace(/[\u0000-\u001f\u007f]/g, ' ').trim().slice(0, max);
+const levelDef = (n) => LEVELS[n - 1];
+
+function newCode() {
+  for (;;) {
+    let code = '';
+    for (let i = 0; i < 6; i++) code += CODE_ALPHABET[crypto.randomInt(CODE_ALPHABET.length)];
+    if (!couples[code]) return code;
+  }
+}
+function newPlayer(name) {
+  return { id: crypto.randomUUID(), token: crypto.randomBytes(24).toString('hex'), name };
+}
+function auth(req) {
+  const m = /^Bearer (.+)$/.exec(req.headers.authorization || '');
+  const hit = m && tokenIndex.get(m[1]);
+  if (!hit) fail(401, 'Sesi tidak valid. Silakan masuk lagi.');
+  return hit;
+}
+
+// ---------- logika game ----------
+function evaluate(q, mine, theirs) {
+  if (q.type === 'tebak') {
+    const iRight = mine.guess === theirs.self;
+    const theyRight = theirs.guess === mine.self;
+    return { got: Number(iRight) + Number(theyRight), possible: 2, talk: !(iRight && theyRight), iRight, theyRight };
+  }
+  if (q.type === 'sepakat') {
+    const match = mine.self === theirs.self;
+    return { got: match ? 2 : 0, possible: 2, talk: !match, match };
+  }
+  return { got: 0, possible: 0, talk: false };
+}
+
+function buildState(couple, me) {
+  const partner = couple.players.find((p) => p.id !== me.id) || null;
+  const finished = couple.level > LEVELS.length;
+  const out = {
+    code: couple.code,
+    me: { name: me.name },
+    partner: partner ? { name: partner.name } : null,
+    level: couple.level,
+    totalLevels: LEVELS.length,
+    passScore: PASS_SCORE,
+    levels: LEVELS.map((l) => ({ id: l.id, title: l.title, emoji: l.emoji, desc: l.desc })),
+    history: couple.history,
+    finished,
+  };
+  if (!partner || finished) return out;
+
+  const def = levelDef(couple.level);
+  let got = 0, possible = 0, revealedCount = 0;
+  const questions = def.questions.map((q) => {
+    const a = couple.answers[q.id] || {};
+    const mine = a[me.id] || null;
+    const theirs = a[partner.id] || null;
+    const item = { id: q.id, type: q.type, text: q.text, options: q.options || null, mine, partnerAnswered: !!theirs };
+    if (mine && theirs) {
+      item.status = 'revealed';
+      item.theirs = theirs; // baru dikirim setelah KEDUANYA menjawab
+      item.result = evaluate(q, mine, theirs);
+      got += item.result.got; possible += item.result.possible; revealedCount++;
+    } else {
+      item.status = mine ? 'waiting' : 'open';
+    }
+    return item;
+  });
+  const allRevealed = revealedCount === questions.length;
+  const percent = possible ? Math.round((got / possible) * 100) : 0;
+  const done = couple.missions[couple.level] || [];
+  out.current = {
+    id: def.id, title: def.title, emoji: def.emoji, desc: def.desc,
+    questions, revealedCount, percent,
+    phase: !allRevealed ? 'questions' : percent < PASS_SCORE ? 'retry' : 'mission',
+    mission: allRevealed && percent >= PASS_SCORE
+      ? { text: def.mission, meDone: done.includes(me.id), partnerDone: done.includes(partner.id) }
+      : null,
+  };
+  return out;
+}
+
+// ---------- endpoint ----------
+const routes = {
+  'POST /api/create'(req, body) {
+    const name = cleanText(body.name, 24) || fail(400, 'Nama wajib diisi ya.');
+    const p = newPlayer(name);
+    const couple = { code: newCode(), createdAt: Date.now(), level: 1, players: [p], answers: {}, missions: {}, history: [] };
+    couples[couple.code] = couple;
+    tokenIndex.set(p.token, { couple, player: p });
+    save();
+    return { token: p.token };
+  },
+  'POST /api/join'(req, body) {
+    const name = cleanText(body.name, 24) || fail(400, 'Nama wajib diisi ya.');
+    const couple = couples[cleanText(body.code, 12).toUpperCase()] || fail(404, 'Kode tidak ditemukan. Cek lagi ya.');
+    if (couple.players.length >= 2) fail(409, 'Ruang ini sudah berisi dua orang.');
+    const p = newPlayer(name);
+    couple.players.push(p);
+    tokenIndex.set(p.token, { couple, player: p });
+    save();
+    return { token: p.token };
+  },
+  'GET /api/state'(req) {
+    const { couple, player } = auth(req);
+    return buildState(couple, player);
+  },
+  'POST /api/answer'(req, body) {
+    const { couple, player } = auth(req);
+    if (couple.players.length < 2) fail(400, 'Pasanganmu belum bergabung.');
+    const def = levelDef(couple.level) || fail(400, 'Semua level sudah selesai.');
+    const q = def.questions.find((x) => x.id === body.qid) || fail(400, 'Pertanyaan tidak ditemukan di level ini.');
+    const bucket = (couple.answers[q.id] ||= {});
+    if (bucket[player.id]) fail(409, 'Kamu sudah menjawab pertanyaan ini.');
+    let rec;
+    if (q.type === 'ceritakan') {
+      const text = cleanText(body.text, 600);
+      if (text.length < 2) fail(400, 'Ceritanya jangan kosong dong 🥺');
+      rec = { text };
+    } else {
+      if (!q.options.includes(body.self)) fail(400, 'Pilihan jawabanmu tidak valid.');
+      rec = { self: body.self };
+      if (q.type === 'tebak') {
+        if (!q.options.includes(body.guess)) fail(400, 'Pilihan tebakanmu tidak valid.');
+        rec.guess = body.guess;
+      }
+    }
+    bucket[player.id] = rec;
+    save();
+    return buildState(couple, player);
+  },
+  'POST /api/mission'(req) {
+    const { couple, player } = auth(req);
+    const st = buildState(couple, player);
+    if (!st.current || st.current.phase !== 'mission') fail(400, 'Misi belum terbuka.');
+    const done = (couple.missions[couple.level] ||= []);
+    if (!done.includes(player.id)) done.push(player.id);
+    if (done.length === 2) { // keduanya sudah menjalankan misi -> naik level
+      couple.history.push({ level: couple.level, percent: st.current.percent, at: Date.now() });
+      couple.level += 1;
+    }
+    save();
+    return buildState(couple, player);
+  },
+  'POST /api/retry'(req) {
+    const { couple, player } = auth(req);
+    const st = buildState(couple, player);
+    if (!st.current || st.current.phase !== 'retry') fail(400, 'Level ini belum perlu diulang.');
+    for (const q of levelDef(couple.level).questions) delete couple.answers[q.id];
+    delete couple.missions[couple.level];
+    save();
+    return buildState(couple, player);
+  },
+};
+
+// ---------- HTTP ----------
+const MIME = { '.html': 'text/html; charset=utf-8', '.css': 'text/css; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.svg': 'image/svg+xml', '.json': 'application/json' };
+
+function readBody(req) {
+  return new Promise((resolve, reject) => {
+    let size = 0; const chunks = [];
+    req.on('data', (c) => { size += c.length; if (size > 16 * 1024) { reject(new HttpError(413, 'Permintaan terlalu besar.')); req.destroy(); } else chunks.push(c); });
+    req.on('end', () => {
+      if (!chunks.length) return resolve({});
+      try { resolve(JSON.parse(Buffer.concat(chunks).toString('utf8')) || {}); } catch { reject(new HttpError(400, 'JSON tidak valid.')); }
+    });
+    req.on('error', reject);
+  });
+}
+
+function sendJson(res, status, obj) {
+  res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
+  res.end(JSON.stringify(obj));
+}
+
+function serveStatic(req, res) {
+  const urlPath = decodeURIComponent(new URL(req.url, 'http://x').pathname);
+  const rel = urlPath === '/' ? 'index.html' : urlPath.replace(/^\/+/, '');
+  const file = path.join(PUBLIC_DIR, rel);
+  if (!file.startsWith(PUBLIC_DIR + path.sep) || !fs.existsSync(file) || !fs.statSync(file).isFile()) {
+    res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' });
+    return res.end('Tidak ditemukan');
+  }
+  res.writeHead(200, { 'Content-Type': MIME[path.extname(file)] || 'application/octet-stream', 'Cache-Control': 'no-cache', 'X-Content-Type-Options': 'nosniff' });
+  fs.createReadStream(file).pipe(res);
+}
+
+const server = http.createServer(async (req, res) => {
+  try {
+    const pathname = new URL(req.url, 'http://x').pathname;
+    if (pathname.startsWith('/api/')) {
+      const handler = routes[`${req.method} ${pathname}`] || fail(404, 'Endpoint tidak ada.');
+      const body = req.method === 'POST' ? await readBody(req) : {};
+      return sendJson(res, 200, handler(req, body));
+    }
+    if (req.method !== 'GET') fail(405, 'Metode tidak diizinkan.');
+    serveStatic(req, res);
+  } catch (e) {
+    if (e instanceof HttpError) return sendJson(res, e.status, { error: e.message });
+    console.error(e);
+    sendJson(res, 500, { error: 'Ups, ada masalah di server.' });
+  }
+});
+
+load();
+if (require.main === module) {
+  server.listen(PORT, () => console.log(`Kita Makin Kenal jalan di http://localhost:${PORT}`));
+}
+module.exports = { server };
