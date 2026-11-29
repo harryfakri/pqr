@@ -6,11 +6,14 @@ const path = require('node:path');
 const crypto = require('node:crypto');
 const { LEVELS, PASS_SCORE, ROUND } = require('./questions');
 const Kitten = require('./kitten');
+const Streak = require('./streak');
 
 const START_COINS = 20;   // 🐟
 const REWARD_QUESTION = 5; // per pertanyaan yang terbuka (sekali per pertanyaan)
 const REWARD_LEVEL = 30;   // bonus naik level
 const XP_LEVEL = 30;
+// Jatah pertanyaan BARU yang boleh dibuka pasangan per hari (dibuka = salah satu sudah menjawab). Bisa diubah lewat env / tes.
+const config = { dailyLimit: Number(process.env.DAILY_QUESTION_LIMIT) || 3 };
 
 const PORT = Number(process.env.PORT) || 3000;
 const DATA_FILE = process.env.DATA_FILE || path.join(__dirname, 'data', 'couples.json');
@@ -24,7 +27,7 @@ const tokenIndex = new Map(); // token -> { couple, player }
 function load() {
   try { couples = JSON.parse(fs.readFileSync(DATA_FILE, 'utf8')); } catch { couples = {}; }
   tokenIndex.clear();
-  for (const c of Object.values(couples)) { c.rounds ||= {}; c.seen ||= {}; c.rewarded ||= []; c.coins ??= START_COINS; c.kitten ||= Kitten.newKitten(); c.kitten.votes ||= {}; c.kitten.contrib ||= {}; }
+  for (const c of Object.values(couples)) { c.rounds ||= {}; c.seen ||= {}; c.rewarded ||= []; c.coins ??= START_COINS; c.kitten ||= Kitten.newKitten(); c.kitten.votes ||= {}; c.kitten.contrib ||= {}; c.opened ||= {}; c.days ||= {}; c.bestStreak ||= 0; c.streakRewards ||= []; }
   for (const c of Object.values(couples)) for (const p of c.players) tokenIndex.set(p.token, { couple: c, player: p });
 }
 function save() {
@@ -75,7 +78,7 @@ function drawRound(couple, def) {
     const old = shuffle(pool.filter((q) => seen.has(q.id)));
     ids.push(...fresh.concat(old).slice(0, n).map((q) => q.id));
   }
-  for (const id of ids) { seen.add(id); delete couple.answers[id]; }
+  for (const id of ids) { seen.add(id); delete couple.answers[id]; delete couple.opened[id]; }
   couple.seen[def.id] = [...seen];
   couple.rounds[def.id] = ids;
   return ids;
@@ -131,11 +134,13 @@ function buildState(couple, me) {
 
   const def = levelDef(couple.level);
   let got = 0, possible = 0, revealedCount = 0;
+  const remaining = Math.max(0, config.dailyLimit - openedToday(couple));
   const questions = roundQuestions(couple).map((q) => {
     const a = couple.answers[q.id] || {};
     const mine = a[me.id] || null;
     const theirs = a[partner.id] || null;
     const item = { id: q.id, type: q.type, text: q.text, options: q.options || null, mine, partnerAnswered: !!theirs };
+    item.lockedToday = !mine && couple.opened[q.id] === undefined && remaining === 0; // jatah harian habis & belum ada yang membukanya
     if (mine && theirs) {
       item.status = 'revealed';
       item.theirs = theirs; // baru dikirim setelah KEDUANYA menjawab
@@ -149,6 +154,13 @@ function buildState(couple, me) {
   const allRevealed = revealedCount === questions.length;
   const percent = possible ? Math.round((got / possible) * 100) : 0;
   const done = couple.missions[couple.level] || [];
+  const sinfo = Streak.streakInfo(couple.days, couple.players.map((p) => p.id), Date.now());
+  const todayList = couple.days[sinfo.today] || [];
+  out.streak = {
+    current: sinfo.current, best: Math.max(couple.bestStreak, sinfo.current), atRisk: sinfo.atRisk, todayDone: sinfo.todayDone,
+    me: todayList.includes(me.id), partner: todayList.includes(partner.id), next: sinfo.next,
+  };
+  out.daily = { limit: config.dailyLimit, used: openedToday(couple), remaining };
   out.current = {
     id: def.id, title: def.title, emoji: def.emoji, desc: def.desc,
     questions, revealedCount, percent, freshEnough: freshEnough(couple, def),
@@ -160,6 +172,32 @@ function buildState(couple, me) {
   };
   return out;
 }
+
+// ---------- kehadiran, streak, jatah harian ----------
+const openedToday = (couple, now = Date.now()) => {
+  const today = Streak.dayKey(now);
+  return Object.values(couple.opened).filter((d) => d === today).length;
+};
+
+// Catat bahwa `player` hadir hari ini (merawat kitten / menjawab / misi). Mengembalikan pesan bonus streak, kalau ada.
+function presence(couple, player, now = Date.now()) {
+  if (couple.players.length < 2) return null;
+  Streak.markPresent(couple.days, player.id, now);
+  const info = Streak.streakInfo(couple.days, couple.players.map((p) => p.id), now);
+  couple.bestStreak = Math.max(couple.bestStreak, info.current);
+  if (!info.todayDone) return null;
+  const won = [];
+  for (const m of Streak.MILESTONES) {
+    const key = `${info.start}:${m.days}`;
+    if (info.current >= m.days && !couple.streakRewards.includes(key)) {
+      couple.streakRewards.push(key);
+      couple.coins += m.coins;
+      won.push(`Streak ${m.days} hari! +${m.coins} 🐟`);
+    }
+  }
+  return won.length ? won.join(' · ') : null;
+}
+const joinMsg = (...parts) => parts.filter(Boolean).join(' · ') || undefined;
 
 // Gerbang tumbuh: tahap kitten minimal agar level bisa diselesaikan.
 function gateOf(couple, def) {
@@ -188,7 +226,7 @@ const routes = {
   'POST /api/create'(req, body) {
     const name = cleanText(body.name, 24) || fail(400, 'Nama wajib diisi ya.');
     const p = newPlayer(name);
-    const couple = { code: newCode(), createdAt: Date.now(), level: 1, players: [p], answers: {}, missions: {}, history: [], rounds: {}, seen: {}, rewarded: [], coins: START_COINS, kitten: Kitten.newKitten() };
+    const couple = { code: newCode(), createdAt: Date.now(), level: 1, players: [p], answers: {}, missions: {}, history: [], rounds: {}, seen: {}, rewarded: [], coins: START_COINS, kitten: Kitten.newKitten(), opened: {}, days: {}, bestStreak: 0, streakRewards: [] };
     couples[couple.code] = couple;
     tokenIndex.set(p.token, { couple, player: p });
     save();
@@ -216,6 +254,11 @@ const routes = {
     const q = roundQuestions(couple).find((x) => x.id === body.qid) || fail(400, 'Pertanyaan tidak ditemukan di level ini.');
     const bucket = (couple.answers[q.id] ||= {});
     if (bucket[player.id]) fail(409, 'Kamu sudah menjawab pertanyaan ini.');
+    const now = Date.now();
+    const newlyOpened = couple.opened[q.id] === undefined;
+    if (newlyOpened && openedToday(couple, now) >= config.dailyLimit) {
+      fail(429, `Jatah ${config.dailyLimit} pertanyaan baru hari ini sudah habis. Lanjut besok ya, sambil rawat kitten 🐱`);
+    }
     let rec;
     if (q.type === 'ceritakan') {
       const text = cleanText(body.text, 600);
@@ -230,12 +273,14 @@ const routes = {
       }
     }
     bucket[player.id] = rec;
+    if (newlyOpened) couple.opened[q.id] = Streak.dayKey(now);
     let msg;
     if (Object.keys(bucket).length === 2 && !couple.rewarded.includes(q.id)) { // pertanyaan baru terbuka berdua
       couple.rewarded.push(q.id);
       couple.coins += REWARD_QUESTION;
       msg = `Pertanyaan terbuka! +${REWARD_QUESTION} 🐟 buat kitten`;
     }
+    msg = joinMsg(msg, presence(couple, player, now));
     save();
     return { ...buildState(couple, player), msg };
   },
@@ -245,9 +290,10 @@ const routes = {
     if (!st.current || st.current.phase !== 'mission') fail(400, 'Misi belum terbuka.');
     const done = (couple.missions[couple.level] ||= []);
     if (!done.includes(player.id)) done.push(player.id);
+    const bonus = presence(couple, player);
     tryAdvance(couple);
     save();
-    return buildState(couple, player);
+    return { ...buildState(couple, player), msg: bonus || undefined };
   },
   'POST /api/kitten/act'(req, body) {
     const { couple, player } = auth(req);
@@ -257,9 +303,10 @@ const routes = {
     const r = Kitten.act(k, String(body.action), { coins: couple.coins, id: player.id, name: player.name, now, food: body.food });
     if (r.error) fail(409, r.error);
     couple.coins += r.coins;
+    const bonus = presence(couple, player, now);
     tryAdvance(couple); // perawatan menambah xp -> mungkin gerbang tumbuh terpenuhi
     save();
-    return { ...buildState(couple, player), msg: r.msg };
+    return { ...buildState(couple, player), msg: joinMsg(r.msg, bonus) };
   },
   'POST /api/kitten/name'(req, body) {
     const { couple, player } = auth(req);
@@ -279,7 +326,7 @@ const routes = {
     if (!st.current || st.current.phase !== 'retry') fail(400, 'Level ini belum perlu diulang.');
     const def = levelDef(couple.level);
     // body.same === true -> ulang dengan pertanyaan yang sama; selain itu tarik pertanyaan baru
-    if (body.same === true) for (const id of couple.rounds[def.id]) delete couple.answers[id];
+    if (body.same === true) for (const id of couple.rounds[def.id]) { delete couple.answers[id]; delete couple.opened[id]; }
     else drawRound(couple, def);
     delete couple.missions[couple.level];
     save();
@@ -340,4 +387,4 @@ load();
 if (require.main === module) {
   server.listen(PORT, () => console.log(`Kita Makin Kenal jalan di http://localhost:${PORT}`));
 }
-module.exports = { server, couples }; // couples diekspor hanya untuk tes
+module.exports = { server, couples, config }; // couples diekspor hanya untuk tes

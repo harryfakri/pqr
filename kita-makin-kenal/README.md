@@ -10,7 +10,8 @@ node server.js          # butuh Node 18+, tanpa npm install
 ```
 Buka di dua browser/HP: satu orang "Buat ruang", yang lain "Gabung" pakai kode 6 huruf.
 
-Tes: `node tests/smoke.js` (alur 2 pemain via API) dan `node tests/kitten.js` (logika kitten)
+Tes (semua tanpa dependensi): `for f in tests/*.js; do node $f; done`
+— `smoke.js` alur 2 pemain via API, `kitten.js` logika kitten & keaktifan, `streak.js` streak, `cat.js` validitas SVG kucing
 
 ## Cara main
 1. Jawab pertanyaan kapan saja (mode async). Jawaban pasangan **tidak terlihat** sampai kalian berdua sudah menjawab.
@@ -19,6 +20,16 @@ Tes: `node tests/smoke.js` (alur 2 pemain via API) dan `node tests/kitten.js` (l
 4. Skor di bawah syarat → "Topik buat dibicarakan" lalu ulang level, pilih:
    - **pertanyaan baru** (ditarik acak dari bank, mengutamakan yang belum pernah muncul), atau
    - **pertanyaan yang sama** kalau merasa tadi belum tepat.
+
+## Batas harian & streak berdua
+- **Jatah harian**: pasangan boleh *membuka* maksimal 3 pertanyaan baru per hari (dibuka = salah satu sudah menjawab).
+  Pasangan yang menjawab pertanyaan yang sudah dibuka tidak memakai jatah, jadi kalian selalu menjawab pertanyaan yang sama.
+  Pertanyaan yang belum terbuka tampil 🔒 sampai besok. Ubah dengan `DAILY_QUESTION_LIMIT=5 node server.js`.
+- **Hari** mengikuti WIB (`TZ_OFFSET_MIN`, default 420).
+- **Streak**: satu hari dihitung kalau KEDUA pemain hadir (merawat kitten, menjawab pertanyaan, atau mencentang misi).
+  Salah satu bolos sehari penuh = streak putus (rekor tetap tersimpan). Hari ini belum lengkap tidak langsung memutus streak,
+  hanya ditandai "terancam".
+- **Bonus streak** (sekali per milestone): 3 hari +10 🐟, 7 hari +25, 14 hari +50, 30 hari +100 (`MILESTONES` di `streak.js`).
 
 ## Bank pertanyaan
 Tiap level punya bank 18 pertanyaan (`bank` di `questions.js`). Tiap ronde ditarik 6: 4 tebak, 1 sepakat, 1 cerita
@@ -39,14 +50,18 @@ Tiap pasangan punya satu kitten (tab "Kitten"). Status turun seiring waktu nyata
   untuk kalian berdua: skala aktif 7 hari terakhir (Baru mulai 🌱 / Lumayan 🙂 / Rajin 💪 / Super rajin 🔥; 100 poin = bar penuh),
   jumlah aksi, kapan terakhir merawat, dan porsi kontribusi sejak awal. Aksi yang ditolak (mis. kitten masih kenyang) tidak dihitung.
   Ambang ada di `ACTIVITY_LEVELS` dan `WEEK_TARGET` di `kitten.js`.
+- Tampilan kitten berupa **SVG beranimasi** (`public/cat.js` + animasi di `style.css`): napas, ekor, kedip, ekspresi per kondisi
+  (senang, tidur, sakit, kotor, kebelet, lapar, ngantuk, bosan), dan penampilan per tahap (Anak pita, Remaja kalung lonceng,
+  Dewasa mahkota). Kucing bereaksi saat diberi makan/diajak main dan bisa diusap. Menghormati `prefers-reduced-motion`.
 - Kitten tidak pernah mati: kalau ditelantarkan ia jatuh sakit dan lemas, bisa dipulihkan di dokter.
 - Konstanta laju turun/biaya ada di `kitten.js`. `KITTEN_SPEED=60 node server.js` mempercepat waktu (1 menit = 1 jam) untuk demo.
 
 ## Struktur
 - `questions.js` — bank pertanyaan & misi per level (tambah pertanyaan/level di sini)
 - `kitten.js` — logika kitten (murni fungsi, mudah dites)
+- `streak.js` — streak berdua & penanda hari (murni fungsi)
 - `server.js` — API + static server, data di `data/couples.json`
-- `public/` — antarmuka (HTML/CSS/JS polos)
+- `public/` — antarmuka (HTML/CSS/JS polos; `cat.js` = gambar kitten SVG)
 
 ## Catatan MVP
 Penyimpanan berupa file JSON dan sinkronisasi lewat polling 4 detik, cukup untuk demo.

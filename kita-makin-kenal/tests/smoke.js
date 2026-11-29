@@ -4,7 +4,9 @@ const assert = require('node:assert/strict');
 const os = require('node:os');
 const path = require('node:path');
 process.env.DATA_FILE = path.join(os.tmpdir(), `kmk-test-${process.pid}.json`);
-const { server, couples } = require('../server');
+const { server, couples, config } = require('../server');
+const Streak = require('../streak');
+config.dailyLimit = 99; // alur panjang: jatah harian diuji terpisah di bawah
 const { LEVELS } = require('../questions');
 
 server.listen(0, async () => {
@@ -107,6 +109,50 @@ server.listen(0, async () => {
     assert.equal(r.data.kitten.log[0].name, 'P'); assert.equal(r.data.kitten.log[0].id, undefined);
     assert.equal((await call('/api/kitten/act', e, { action: 'feed', food: 'fish' })).status, 409, 'sudah kenyang');
     assert.equal((await call('/api/kitten/act', e, { action: 'terbang' })).status, 409);
+    // ---- jatah harian pertanyaan + streak ----
+    config.dailyLimit = 3;
+    const f1 = (await call('/api/create', null, { name: 'U' })).data.token;
+    const f2 = (await call('/api/join', null, { code: (await call('/api/state', f1)).data.code, name: 'V' })).data.token;
+    const fc = (await call('/api/state', f1)).data.code;
+    const qs = (await call('/api/state', f1)).data.current.questions;
+    const ans = (tok, q) => call('/api/answer', tok, { qid: q.id, self: q.options?.[0], guess: q.options?.[0], text: 'halo' });
+    assert.deepEqual((await call('/api/state', f1)).data.daily, { limit: 3, used: 0, remaining: 3 });
+    for (let i = 0; i < 3; i++) assert.equal((await ans(f1, qs[i])).status, 200);
+    assert.equal((await ans(f1, qs[3])).status, 429, 'jatah pertanyaan baru habis');
+    assert.match((await ans(f1, qs[3])).data.error, /habis/);
+    let ds = (await call('/api/state', f1)).data;
+    assert.equal(ds.daily.remaining, 0);
+    assert.equal(ds.current.questions[3].lockedToday, true); assert.equal(ds.current.questions[0].lockedToday, false);
+    // pasangan menjawab pertanyaan yang SUDAH dibuka tidak memakai jatah
+    assert.equal((await ans(f2, qs[0])).status, 200);
+    assert.equal((await ans(f2, qs[1])).status, 200);
+    assert.equal((await ans(f2, qs[3])).status, 429, 'pertanyaan baru tetap terkunci utk pasangan');
+    // ganti hari (geser tanggal 'dibuka' ke kemarin) -> jatah pulih
+    for (const q of Object.keys(couples[fc].opened)) couples[fc].opened[q] = Streak.prevDay(Streak.dayKey(Date.now()));
+    assert.equal((await call('/api/state', f1)).data.daily.remaining, 3);
+    assert.equal((await ans(f1, qs[3])).status, 200);
+    // streak: hari ini keduanya sudah hadir (menjawab) -> streak 1
+    ds = (await call('/api/state', f1)).data;
+    assert.equal(ds.streak.current, 1); assert.equal(ds.streak.todayDone, true); assert.equal(ds.streak.me, true); assert.equal(ds.streak.partner, true);
+    assert.equal(ds.streak.next.days, 3);
+    // simulasi 2 hari sebelumnya lengkap -> hari ini jadi hari ke-3 -> bonus milestone sekali saja
+    const cp = couples[fc], ids2 = cp.players.map((p) => p.id), now0 = Date.now();
+    for (const id of ids2) { Streak.markPresent(cp.days, id, now0 - 864e5); Streak.markPresent(cp.days, id, now0 - 2 * 864e5); }
+    const coins0 = (await call('/api/state', f1)).data.coins;
+    const feed = await call('/api/kitten/act', f1, { action: 'feed', food: 'kibble' }); // kitten kenyang 80 -> boleh (<90)
+    assert.equal(feed.status, 200); assert.match(feed.data.msg, /Streak 3 hari! \+10/);
+    assert.equal(feed.data.coins, coins0 + 10); assert.equal(feed.data.streak.current, 3); assert.equal(feed.data.streak.best, 3);
+    const again = await call('/api/kitten/act', f2, { action: 'play' });
+    assert.equal(again.status, 200); assert.doesNotMatch(again.data.msg || '', /Streak/, 'bonus milestone tidak dobel');
+    // salah satu bolos kemarin -> streak putus
+    delete cp.days[Streak.prevDay(Streak.dayKey(now0))];
+    ds = (await call('/api/state', f1)).data;
+    assert.equal(ds.streak.current, 1, 'bolos memutus streak (tersisa hari ini)'); assert.equal(ds.streak.best, 3, 'rekor tetap');
+    // belum berpasangan: tidak ada streak
+    const loner = (await call('/api/create', null, { name: 'Z' })).data.token;
+    assert.equal((await call('/api/state', loner)).data.streak, undefined);
+    config.dailyLimit = 99;
+
     // ---- keaktifan merawat: tiap pemain melihat dirinya (me) dan pasangannya ----
     const actD = (await call('/api/state', d)).data.kitten.activity, actE = (await call('/api/state', e)).data.kitten.activity;
     assert.deepEqual(actD.map((a) => [a.name, a.me]), [['P', true], ['Q', false]]);

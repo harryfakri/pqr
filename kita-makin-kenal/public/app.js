@@ -111,6 +111,19 @@ function tabs() {
   return `<nav class="tabs" role="tablist"><button role="tab" aria-selected="${tab === 'level'}" data-tab="level">💞 Level</button>
     <button role="tab" aria-selected="${tab === 'kitten'}" data-tab="kitten">🐱 ${esc(state.kitten.name || 'Kitten')}${alert}</button></nav>`;
 }
+function streakBar() {
+  const st = state.streak;
+  if (!st) return '';
+  const p = esc(state.partner.name), me = esc(state.me.name);
+  const who = `<span class="who ${st.me ? 'on' : ''}">${st.me ? '✓' : '⏳'} ${me}</span> <span class="who ${st.partner ? 'on' : ''}">${st.partner ? '✓' : '⏳'} ${p}</span>`;
+  let head, hint;
+  if (st.todayDone) { head = `🔥 <b>${st.current} hari</b> berturut-turut`; hint = 'Hari ini kalian berdua sudah hadir. Mantap!'; }
+  else if (st.atRisk) { head = `⚠️ Streak <b>${st.current} hari</b> terancam putus`; hint = `${!st.me && !st.partner ? 'Kalian berdua' : !st.me ? me : p} belum hadir hari ini. Rawat kitten atau jawab pertanyaan ya.`; }
+  else { head = '🔥 Mulai streak berdua!'; hint = 'Streak jalan kalau kalian berdua hadir tiap hari.'; }
+  const next = st.next ? `Target ${st.next.days} hari: +${st.next.coins} 🐟` : 'Semua target streak tercapai 🏅';
+  return `<div class="streak ${st.atRisk ? 'risk' : ''}"><div class="s-top"><span>${head}</span><span class="who-row">${who}</span></div>
+    <p class="muted small" style="margin:4px 0 0">${hint} · ${next} · Rekor ${st.best} hari</p></div>`;
+}
 function bindTabs() {
   app.querySelectorAll('[data-tab]').forEach((b) => { b.onclick = () => { tab = b.dataset.tab; view = { name: 'main' }; render(); }; });
 }
@@ -144,7 +157,7 @@ function renderMain() {
   }).join('')}</div>`;
 
   if (s.finished) {
-    app.innerHTML = `${topbar()}${tabs()}${map}
+    app.innerHTML = `${topbar()}${tabs()}${streakBar()}${map}
       <div class="card center"><div style="font-size:3rem">🏆</div><h2>Kalian tamat Level 1–${s.totalLevels}!</h2>
       <p class="muted">Skor tiap level:</p>
       ${s.history.map((h) => `<p>Level ${h.level}: <b>${h.percent}%</b> cocok</p>`).join('')}
@@ -155,7 +168,7 @@ function renderMain() {
   const c = s.current;
   const pct = Math.round((c.revealedCount / c.questions.length) * 100);
   const items = c.questions.map((q, i) => {
-    const b = q.status === 'revealed' ? '<span class="badge ok">Terbuka</span>' : q.status === 'waiting' ? `<span class="badge wait">Nunggu ${esc(s.partner.name)}</span>` : q.partnerAnswered ? '<span class="badge">Giliranmu!</span>' : '<span class="badge">Belum</span>';
+    const b = q.lockedToday ? '<span class="badge wait">🔒 Besok</span>' : q.status === 'revealed' ? '<span class="badge ok">Terbuka</span>' : q.status === 'waiting' ? `<span class="badge wait">Nunggu ${esc(s.partner.name)}</span>` : q.partnerAnswered ? '<span class="badge">Giliranmu!</span>' : '<span class="badge">Belum</span>';
     return `<button class="qitem" data-q="${q.id}"><span class="n">${i + 1}</span><span class="t">${esc(q.text)}</span>${b}</button>`;
   }).join('');
 
@@ -183,12 +196,13 @@ function renderMain() {
     <p class="muted small">Jawaban yang beda bukan salah, cuma peluang buat ngobrol.</p>
     <ul class="talk-list">${talk.map((q) => `<li>${esc(q.text)}</li>`).join('')}</ul></div>` : '';
 
-  app.innerHTML = `${topbar()}${tabs()}${map}
+  app.innerHTML = `${topbar()}${tabs()}${streakBar()}${map}
     <div class="card">
       <div class="score"><div class="ring" style="--p:${c.percent}"><span>${c.percent}%</span></div>
         <div><h2>${c.emoji} ${esc(c.title)}</h2><p class="muted" style="margin:0">${esc(c.desc)}</p></div></div>
       <div class="bar" role="progressbar" aria-valuenow="${pct}" aria-valuemin="0" aria-valuemax="100"><i style="width:${pct}%"></i></div>
       <p class="muted small">${c.revealedCount} dari ${c.questions.length} pertanyaan terbuka · skor kecocokan minimal ${s.passScore}% buat naik</p>
+      <p class="small" style="margin:0 0 4px">📅 Pertanyaan baru hari ini: <b>${s.daily.used}/${s.daily.limit}</b> <span class="muted">${s.daily.remaining ? '' : '· jatah habis, lanjut besok'}</span></p>
       ${c.gate.required ? `<p class="small" style="margin:0">🐱 Syarat naik: kitten tahap <b>${esc(c.gate.stage)}</b> <span class="muted">(${Math.min(c.gate.xp, c.gate.needXp)}/${c.gate.needXp} poin)</span> ${c.gate.ok ? '✅' : ''}</p>` : ''}
     </div>
     <ul class="qlist" style="padding:0">${items}</ul>${extra}${talkHtml}${modalHtml()}`;
@@ -204,11 +218,16 @@ function renderMain() {
 }
 
 const ACT_LABEL = { feed: 'kasih makan', play: 'ajak main', sleep: 'menidurkan', wake: 'membangunkan', toilet: 'antar ke toilet', clean: 'bersihkan', doctor: 'bawa ke dokter' };
-const CAT = {
-  senang: ['😻', '💕'], tidur: ['🐱', '💤'], sakit: ['😿', '🤒'], kotor: ['🙀', '💩'],
-  toilet: ['🙀', '🚽'], lapar: ['😿', '🍽️'], ngantuk: ['😾', '🥱'], bosan: ['😾', '🎾'],
-};
-const SIZE = [4, 5, 6, 7]; // rem per tahap pertumbuhan
+// Putar animasi singkat pada kucing (makan, main, dll.). Aman dipanggil kapan saja.
+function reactCat(action) {
+  const art = app.querySelector('.cat-art');
+  if (!art) return;
+  const cls = action === 'pet' ? 'pet' : `do-${action}`;
+  art.classList.remove('pet', 'do-feed', 'do-play', 'do-toilet', 'do-clean', 'do-doctor');
+  void art.getBoundingClientRect(); // reset animasi
+  art.classList.add(cls);
+  setTimeout(() => art.classList.remove(cls), 2200);
+}
 function ago(ts) {
   const m = Math.max(0, Math.round((Date.now() - ts) / 60000));
   if (m < 1) return 'baru saja';
@@ -219,16 +238,15 @@ function ago(ts) {
 
 function renderKitten() {
   const k = state.kitten;
-  const [face, acc] = CAT[k.mood] || CAT.senang;
   const bar = (label, icon, v, invert) => {
     const low = invert ? v >= 70 : v <= 30;
     return `<div class="stat${low ? ' low' : ''}"><span>${icon} ${label}</span><div class="bar" role="progressbar" aria-label="${label}" aria-valuenow="${v}" aria-valuemin="0" aria-valuemax="100"><i style="width:${v}%"></i></div><b>${v}</b></div>`;
   };
   const st = k.stats, sg = k.stage;
   const xpPct = sg.next ? Math.round(((k.xp - sg.min) / (sg.next - sg.min)) * 100) : 100;
-  app.innerHTML = `${topbar()}${tabs()}
+  app.innerHTML = `${topbar()}${tabs()}${streakBar()}
     <div class="card center kitten-card">
-      <div class="cat-stage ${k.sleeping ? 'zz' : ''}"><div class="cat" style="font-size:${SIZE[sg.index]}rem" aria-hidden="true">${face}</div><div class="acc" aria-hidden="true">${acc}</div></div>
+      ${catSvg(k.mood, sg.index, `${k.name || 'Kitten'}, tahap ${sg.name}`)}
       <h2>${esc(k.name || 'Kitten tanpa nama')} ${k.named ? '<button class="link small" id="rename" aria-label="Usulkan nama baru">✏️</button>' : ''}</h2>
       <p class="say">“${esc(k.say)}”</p>
       <div class="badges"><span class="badge">${sg.name}</span><span class="badge ok">🐟 ${state.coins}</span>${k.sick ? '<span class="badge wait">Sakit</span>' : ''}${k.mess ? '<span class="badge wait">Kotor</span>' : ''}</div>
@@ -258,10 +276,12 @@ function renderKitten() {
   bindLogout(); bindTabs(); bindModal();
   app.querySelectorAll('[data-a]').forEach((b) => {
     b.onclick = async () => {
-      try { applyState(await api('/api/kitten/act', { action: b.dataset.a, food: b.dataset.food })); render(); }
+      try { applyState(await api('/api/kitten/act', { action: b.dataset.a, food: b.dataset.food })); render(); reactCat(b.dataset.a); }
       catch (e) { toast(e.message); }
     };
   });
+  const art = app.querySelector('.cat-art');
+  if (art) art.onclick = () => { reactCat('pet'); if (Math.random() < .5) toast(k.sleeping ? 'Zzz… 💤' : k.mood === 'senang' ? 'Purr purr 💕' : 'Meong 🐾'); };
   const rn = document.getElementById('rename');
   if (rn) rn.onclick = () => { renaming = true; renderKitten(); };
   const nf = document.getElementById('name-form');
@@ -348,6 +368,18 @@ function renderQuestion() {
     }
     app.innerHTML = `${back}${head}${body}`;
     document.getElementById('back').onclick = () => { view = { name: 'main' }; render(); };
+    return;
+  }
+
+  // jatah harian habis: pertanyaan baru belum bisa dibuka
+  if (q.lockedToday) {
+    view.editing = false;
+    app.innerHTML = `${back}${head}<div class="card center"><div style="font-size:2rem">🔒</div>
+      <p>Jatah <b>${state.daily.limit} pertanyaan baru</b> hari ini sudah habis. Pertanyaan ini kebuka besok.</p>
+      <p class="muted small">Sambil nunggu, rawat kitten bareng-bareng yuk 🐱</p>
+      <button class="btn" id="to-kitten">Ke kitten 🐾</button></div>`;
+    document.getElementById('back').onclick = () => { view = { name: 'main' }; render(); };
+    document.getElementById('to-kitten').onclick = () => { tab = 'kitten'; view = { name: 'main' }; render(); };
     return;
   }
 
