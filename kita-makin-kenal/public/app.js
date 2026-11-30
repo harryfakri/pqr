@@ -295,6 +295,28 @@ function renderMain() {
 }
 
 const ACT_LABEL = { feed: 'kasih makan', play: 'ajak main', sleep: 'menidurkan', wake: 'membangunkan', toilet: 'antar ke toilet', clean: 'bersihkan', doctor: 'bawa ke dokter' };
+// Perawatan kitten: pra-cek -> permainan kecil (kalau ada) -> panggil API yang sama seperti sebelumnya.
+// Aturan dan hasilnya tetap diputuskan server; permainan hanya tampilan.
+let caring = false;
+async function performCare(action, food) {
+  try { applyState(await api('/api/kitten/act', { action, food })); render(); reactCat(action); }
+  catch (e) { toast(e.message); }
+}
+async function startCare(action, food) {
+  if (caring) return;
+  caring = true;
+  try {
+    const k = state.kitten;
+    const why = window.KittenPlay && KittenPlay.blockedReason(action, k, state.coins, food);
+    if (why) { toast(why); return; } // pasti ditolak server: jangan ajak main dulu
+    if (window.KittenPlay && KittenPlay.has(action)) {
+      const result = await KittenPlay.run(action, { name: k.name || 'Kitten', stage: k.stage.index, mood: k.mood, food });
+      if (result === 'cancel') return;
+    }
+    await performCare(action, food);
+  } finally { caring = false; }
+}
+
 // Putar animasi singkat pada kucing (makan, main, dll.). Aman dipanggil kapan saja.
 function reactCat(action) {
   const art = app.querySelector('.cat-art');
@@ -351,12 +373,7 @@ function renderKitten() {
     ${k.log.length ? `<div class="card"><h3>Riwayat perawatan</h3><ul class="log">${k.log.map((l) => `<li><b>${esc(l.name)}</b> ${ACT_LABEL[l.act] || l.act} <span class="muted">· ${ago(l.at)}</span></li>`).join('')}</ul></div>` : ''}
     ${modalHtml()}`;
   bindLogout(); bindTabs(); bindModal();
-  app.querySelectorAll('[data-a]').forEach((b) => {
-    b.onclick = async () => {
-      try { applyState(await api('/api/kitten/act', { action: b.dataset.a, food: b.dataset.food })); render(); reactCat(b.dataset.a); }
-      catch (e) { toast(e.message); }
-    };
-  });
+  app.querySelectorAll('[data-a]').forEach((b) => { b.onclick = () => startCare(b.dataset.a, b.dataset.food); });
   const art = app.querySelector('.cat-art');
   if (art) art.onclick = () => { reactCat('pet'); if (Math.random() < .5) toast(k.sleeping ? 'Zzz… 💤' : k.mood === 'senang' ? 'Purr purr 💕' : 'Meong 🐾'); };
   const rn = document.getElementById('rename');

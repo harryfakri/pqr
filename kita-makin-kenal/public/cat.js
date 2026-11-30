@@ -1,6 +1,7 @@
 'use strict';
 // Kitten SVG beranimasi. catSvg(mood, stageIndex, label) -> string SVG.
 // mood: senang | tidur | sakit | kotor | toilet | lapar | ngantuk | bosan
+//   pose khusus untuk permainan perawatan (play.js): makan (mulut terbuka lebar) | mandi (santai di bak) | aduh (disuntik)
 // stageIndex: 0 Bayi, 1 Anak, 2 Remaja, 3 Dewasa
 // Animasi (napas, ekor, kedip, melayang) ada di style.css; kelas .do-<aksi> dipasang app.js saat merawat.
 
@@ -14,13 +15,16 @@
     const L = 102, R = 138, Y = 96;
     const dot = (x, r, hl) => `<ellipse cx="${x}" cy="${Y}" rx="${r}" ry="${r * 1.2}" fill="${C.ink}"/><circle cx="${x + 2.4}" cy="${Y - 3}" r="${hl}" fill="#fff"/>`;
     switch (mood) {
-      case 'senang': // ^ ^
+      case 'senang':
+      case 'makan': // ^ ^
         return `<g fill="none" stroke="${C.ink}" stroke-width="4.5" stroke-linecap="round"><path d="M93 99 q9 -14 18 0"/><path d="M129 99 q9 -14 18 0"/></g>`;
-      case 'tidur': // ‿ ‿
+      case 'tidur':
+      case 'mandi': // ‿ ‿
         return `<g fill="none" stroke="${C.ink}" stroke-width="4" stroke-linecap="round"><path d="M93 95 q9 9 18 0"/><path d="M129 95 q9 9 18 0"/></g>`;
       case 'sakit': // x x
         return `<g stroke="${C.ink}" stroke-width="4" stroke-linecap="round"><path d="M95 89 l14 14 M109 89 l-14 14"/><path d="M131 89 l14 14 M145 89 l-14 14"/></g>`;
-      case 'kotor': // > <
+      case 'kotor':
+      case 'aduh': // > <
         return `<g fill="none" stroke="${C.ink}" stroke-width="4.5" stroke-linecap="round" stroke-linejoin="round"><path d="M94 88 l14 8 l-14 8"/><path d="M146 88 l-14 8 l14 8"/></g>`;
       case 'toilet': // mata melebar, panik
         return `<g class="kc-eyes"><ellipse cx="${L}" cy="${Y}" rx="9" ry="10.5" fill="#fff" stroke="${C.ink}" stroke-width="2.5"/><ellipse cx="${R}" cy="${Y}" rx="9" ry="10.5" fill="#fff" stroke="${C.ink}" stroke-width="2.5"/><circle cx="${L}" cy="${Y + 1}" r="3.4" fill="${C.ink}"/><circle cx="${R}" cy="${Y + 1}" r="3.4" fill="${C.ink}"/></g>`;
@@ -39,10 +43,12 @@
     const line = (d) => `<path d="${d}" fill="none" stroke="${C.ink}" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>`;
     switch (mood) {
       case 'tidur': return `<ellipse cx="120" cy="120" rx="3" ry="2.4" fill="${C.mouth}"/>`;
+      case 'makan': return `<ellipse cx="120" cy="121" rx="9" ry="9.5" fill="${C.mouth}"/><ellipse cx="120" cy="126" rx="6" ry="4" fill="${C.pink}"/>`;
       case 'sakit': return line('M109 122 q5.5 -6 11 0 q5.5 6 11 0');
       case 'lapar': return `<ellipse cx="120" cy="121" rx="5" ry="6.5" fill="${C.mouth}"/><ellipse cx="120" cy="124" rx="3" ry="2.5" fill="${C.pink}"/><path class="kc-float" fill="#7ec8ff" d="M127 127 q3 5 0 8 q-3 -3 0 -8z"/>`;
       case 'ngantuk': return `<ellipse cx="120" cy="122" rx="7" ry="8.5" fill="${C.mouth}"/><ellipse cx="120" cy="127" rx="4.5" ry="3.2" fill="${C.pink}"/>`;
       case 'kotor':
+      case 'aduh':
       case 'toilet': return line('M108 124 q12 -10 24 0');
       case 'bosan': return line('M111 121 h18');
       default: return line('M120 113 v4') + line('M120 117 q-5 6 -11 1') + line('M120 117 q5 6 11 1');
@@ -86,7 +92,7 @@
   const HEAD_SCALE = [1.12, 1.06, 1, 1];
 
   function catSvg(mood, stage = 0, label = 'Kitten') {
-    mood = ['senang', 'tidur', 'sakit', 'kotor', 'toilet', 'lapar', 'ngantuk', 'bosan'].includes(mood) ? mood : 'senang';
+    mood = ['senang', 'tidur', 'sakit', 'kotor', 'toilet', 'lapar', 'ngantuk', 'bosan', 'makan', 'mandi', 'aduh'].includes(mood) ? mood : 'senang';
     stage = Math.max(0, Math.min(3, stage | 0));
     const blush = mood === 'sakit' ? '#9bd36b' : C.pink;
     const ex = stageExtras(stage);
@@ -104,6 +110,8 @@
       <ellipse cx="98" cy="202" rx="15" ry="9" fill="${C.base}"/><ellipse cx="142" cy="202" rx="15" ry="9" fill="${C.base}"/>
       <path d="M92 204 v-4 M99 205 v-5 M106 204 v-4 M136 204 v-4 M143 205 v-5 M150 204 v-4" stroke="${C.dark}" stroke-width="1.8" stroke-linecap="round"/>
       ${ex.neck}
+      <circle class="kc-chest" cx="120" cy="172" r="15" fill="none" pointer-events="none"/>
+      <circle class="kc-spot" cx="80" cy="164" r="9" fill="none" pointer-events="none"/>
     </g>
     <g transform="translate(120 130) scale(${hs}) translate(-120 -130)"><g class="kc-head">
       <path d="M78 76 L68 34 L108 58 Z" fill="${C.base}" stroke="${C.base}" stroke-width="6" stroke-linejoin="round"/><path d="M162 76 L172 34 L132 58 Z" fill="${C.base}" stroke="${C.base}" stroke-width="6" stroke-linejoin="round"/>
@@ -116,6 +124,7 @@
       ${eyes(mood)}
       <path d="M114 106 h12 l-6 7 z" fill="${C.pink}" stroke="${C.pink}" stroke-width="2" stroke-linejoin="round"/>
       ${mouth(mood)}
+      <circle class="kc-mouth" cx="120" cy="119" r="11" fill="none" pointer-events="none"/>
       <g stroke="#8a6a5a" stroke-width="1.6" stroke-linecap="round" opacity=".7"><path d="M92 114 L58 106 M92 119 L58 122 M148 114 L182 106 M148 119 L182 122"/></g>
       ${ex.head}
     </g></g>

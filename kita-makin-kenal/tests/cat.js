@@ -2,7 +2,7 @@
 // Jalankan: node tests/cat.js  (SVG kitten harus well-formed untuk semua kondisi x tahap)
 const assert = require('node:assert/strict');
 const { catSvg } = require('../public/cat.js');
-const MOODS = ['senang', 'tidur', 'sakit', 'kotor', 'toilet', 'lapar', 'ngantuk', 'bosan'];
+const MOODS = ['senang', 'tidur', 'sakit', 'kotor', 'toilet', 'lapar', 'ngantuk', 'bosan', 'makan', 'mandi', 'aduh'];
 
 for (const mood of MOODS) {
   for (let stage = 0; stage < 4; stage++) {
@@ -22,4 +22,10 @@ assert.equal(catSvg('tidak-ada', 99).includes('mood-senang'), true, 'mood/tahap 
 assert.equal(catSvg('senang', 3).includes('M100 58 l6 -22'), true, 'Dewasa memakai mahkota');
 assert.equal(catSvg('senang', 0).includes('M100 58 l6 -22'), false, 'Bayi tidak pakai mahkota');
 assert.ok(!catSvg('senang', 1, '<script>alert(1)</script>').includes('<script>'), 'label disanitasi');
+// penanda sasaran permainan ada di setiap pose (mulut untuk makan, dada untuk stetoskop, bahu untuk suntik)
+for (const mood of MOODS) {
+  for (const cls of ['kc-mouth', 'kc-chest', 'kc-spot']) assert.match(catSvg(mood, 1, 'x'), new RegExp(`class="${cls}"`), `${mood}: penanda ${cls} hilang`);
+}
+assert.match(catSvg('makan', 2), /rx="9" ry="9.5"/, 'pose makan: mulut terbuka lebar');
+assert.doesNotMatch(catSvg('senang', 2), /rx="9" ry="9.5"/, 'pose senang: mulut tertutup');
 console.log('TES SVG KUCING LULUS ✔');

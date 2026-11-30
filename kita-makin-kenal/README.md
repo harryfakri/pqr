@@ -11,7 +11,7 @@ node server.js          # butuh Node 18+, tanpa npm install
 Buka di dua browser/HP: masing-masing **daftar akun** (email + kata sandi), lalu satu orang "Buat ruang berdua" dan yang lain "Gabung" pakai kode 6 huruf (atau link undangan `?kode=XXXXXX`).
 
 Tes (semua tanpa dependensi): `npm test` (atau `node tests/run-all.js`; satu berkas: `node tests/smoke.js`)
-— `smoke.js` alur 2 pemain via API, `accounts.js` daftar/masuk/keluar/sesi/pembatas, `auth.js` hash & validasi, `kitten.js` logika kitten & keaktifan, `streak.js` streak, `cat.js` validitas SVG kucing, `questions.js` kualitas bank pertanyaan, `http.js` header keamanan/health/SIGTERM, `reset-password.js` alat admin
+— `smoke.js` alur 2 pemain via API, `accounts.js` daftar/masuk/keluar/sesi/pembatas, `auth.js` hash & validasi, `kitten.js` logika kitten & keaktifan, `streak.js` streak, `cat.js` validitas SVG kucing, `questions.js` kualitas bank pertanyaan, `http.js` header keamanan/health/SIGTERM, `reset-password.js` alat admin, `play.js` pra-cek permainan vs aturan server
 
 ## Pasang di server sendiri
 Lihat **[DEPLOY.md](DEPLOY.md)**: dua jalur siap pakai, **Docker Compose** (HTTPS otomatis lewat Caddy) atau **systemd** (`sudo bash deploy/install.sh`),
@@ -91,6 +91,13 @@ Tiap pasangan punya satu kitten (tab "Kitten"). Status turun seiring waktu nyata
 - Tampilan kitten berupa **SVG beranimasi** (`public/cat.js` + animasi di `style.css`): napas, ekor, kedip, ekspresi per kondisi
   (senang, tidur, sakit, kotor, kebelet, lapar, ngantuk, bosan), dan penampilan per tahap (Anak pita, Remaja kalung lonceng,
   Dewasa mahkota). Kucing bereaksi saat diberi makan/diajak main dan bisa diusap. Menghormati `prefers-reduced-motion`.
+- **Permainan perawatan** (`public/play.js`, `public/play-care.js`): tiap aksi punya permainan sentuh, bukan sekadar klik:
+  makan (seret kibble/ikan ke mulut, mulut membuka saat makanan mendekat), main (kejar bola benang: geser atau ketuk lantai),
+  tidur dan toilet (ketuk lantai menuntun kitten ke bantal / litter box), bersihkan (sabun, gosok sampai berbusa, bilas dengan shower,
+  handuk, pengering), dokter (drh. Ayu: stetoskop lalu suntik). Ini **hanya tampilan**: setelah selesai (atau "Lewati permainan")
+  aplikasi memanggil `POST /api/kitten/act` yang sama seperti sebelumnya, jadi aturan, hasil, dan data tidak berubah. Pra-cek
+  `blockedReason` mencegah pemain main dulu lalu ditolak server; kesesuaiannya dengan aturan server dites di `tests/play.js`
+  (42.000 kombinasi acak). "Bangunkan" tetap satu klik.
 - Kitten tidak pernah mati: kalau ditelantarkan ia jatuh sakit dan lemas, bisa dipulihkan di dokter.
 - Konstanta laju turun/biaya ada di `kitten.js`. `KITTEN_SPEED=60 node server.js` mempercepat waktu (1 menit = 1 jam) untuk demo.
 
